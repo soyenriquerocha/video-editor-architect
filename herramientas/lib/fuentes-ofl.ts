@@ -36,6 +36,8 @@ export type FamiliaOfl = {
 	ofl: {ruta: string; sha256: string};
 	/** Variable → instancias que se sacan con fonttools. Estática → se copia tal cual con este nombre. */
 	instancias: Instancia[] | {archivo: string};
+	/** Si está, la familia no entra en la instalación normal (ni en el chequeo de faltantes); se pide con `todas`. Dice por qué. */
+	opcional?: string;
 };
 
 export const FAMILIAS_OFL: readonly FamiliaOfl[] = [
@@ -61,6 +63,7 @@ export const FAMILIAS_OFL: readonly FamiliaOfl[] = [
 	},
 	{
 		carpeta: 'inter',
+		opcional: 'los sha256 fijados de sus instancias no salen con fonttools 4.62–4.64 en Windows (la fuente base sí coincide); la fuente por defecto es TikTok Sans',
 		fuente: 'inter/Inter%5Bopsz%2Cwght%5D.ttf',
 		sha256Fuente: '29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031',
 		ofl: {ruta: 'inter/OFL.txt', sha256: '5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57'},
@@ -118,7 +121,7 @@ export function archivosFuentes(familias: readonly FamiliaOfl[] = FAMILIAS_OFL):
 
 /** Los .ttf que faltan en biblioteca/fuentes/ (vacío = están todas). */
 export function fuentesFaltantes(raiz: string = RAIZ_PROYECTO, existe: (ruta: string) => boolean = existsSync): string[] {
-	return archivosFuentes().filter((r) => !existe(join(raiz, 'biblioteca', 'fuentes', ...r.split('/'))));
+	return archivosFuentes(FAMILIAS_OFL.filter((f) => !f.opcional)).filter((r) => !existe(join(raiz, 'biblioteca', 'fuentes', ...r.split('/'))));
 }
 
 const sha256 = (datos: Buffer): string => createHash('sha256').update(datos).digest('hex');
@@ -147,7 +150,7 @@ export async function prepararFuentes(op: {raiz?: string; python?: string; todas
 	const python = op.python ?? pythonVenv({raiz});
 	const log = op.log ?? ((l: string) => console.log(l));
 	const faltan = new Set(fuentesFaltantes(raiz));
-	const familias = FAMILIAS_OFL.filter((f) => op.todas || archivosFuentes([f]).some((a) => faltan.has(a)));
+	const familias = FAMILIAS_OFL.filter((f) => (op.todas ? true : !f.opcional && archivosFuentes([f]).some((a) => faltan.has(a))));
 	const necesitaFonttools = familias.some((f) => Array.isArray(f.instancias));
 	if (necesitaFonttools && !existsSync(python)) {
 		throw fallo('preparar las fuentes', 'no encontré el Python del .venv (con fonttools)', 'crea el .venv primero: npx tsx herramientas/instalar.ts --solo venv --si', 2);

@@ -44,7 +44,8 @@
  * (start_pts/end_pts enteros en base 1/30) y el audio se corta en la muestra exacta (1 cuadro = 1600 muestras a
  * 48 kHz). Cada tramo dura lo mismo en audio y en video, y la base dura exactamente la suma de sus tramos.
  */
-import {existsSync, readFileSync, realpathSync, renameSync, rmSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {existsSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {basename, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
@@ -65,6 +66,8 @@ import {
 	validarSlug,
 	type ArchivoHash,
 } from './lib/manifest.ts';
+import {borrarTemporal} from './lib/bundle.ts';
+import {renombrar} from './lib/renombrar.ts';
 
 export const FPS = 30;
 export const ANCHO = 1440;
@@ -305,7 +308,7 @@ export function construirFiltro(
 				`afade=t=in:ss=0:ns=${fade},afade=t=out:ss=${muestras - fade}:ns=${fade}[a${i}]`,
 		);
 	});
-	const escalar = `scale=${anchoL}:${altoL}:force_original_aspect_ratio=increase:flags=lanczos,crop=${anchoL}:${altoL},setsar=1,format=yuv420p[vout]`;
+	const escalar = `scale=${anchoL}:${altoL}:force_original_aspect_ratio=increase:flags=lanczos:out_range=tv,crop=${anchoL}:${altoL},setsar=1,format=yuv420p[vout]`;
 	if (!acelerar) {
 		partes.push(`${tramos.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${n}:v=1:a=1[vc][ac]`);
 		partes.push(`[vc]${escalar}`);
@@ -326,6 +329,12 @@ export function construirFiltro(
 	return partes.join(';');
 }
 
+/** Cómo se le da a ffmpeg un filtro escrito en un archivo: cambió en la versión 7. */
+export function opcionFiltroEnArchivo(version: string): string {
+	const mayor = Number(/ffmpeg version n?(\d+)[.-]/.exec(version)?.[1] ?? 99);
+	return mayor < 7 ? '-filter_complex_script' : '-/filter_complex';
+}
+
 /** Argumentos completos de ffmpeg. Los metadatos del original (GPS incluido) no pasan a la base. */
 export function argumentosBase(original: string, salida: string, filtro: string): string[] {
 	const {video, audio} = CODIFICACION;
@@ -334,7 +343,7 @@ export function argumentosBase(original: string, salida: string, filtro: string)
 		'-i', original,
 		'-filter_complex', filtro,
 		'-map', '[vout]', '-map', '[ac]',
-		'-c:v', video.codec, '-preset', video.preset, '-crf', String(video.crf), '-g', String(video.g), '-pix_fmt', video.pix_fmt,
+		'-c:v', video.codec, '-preset', video.preset, '-crf', String(video.crf), '-g', String(video.g), '-pix_fmt', video.pix_fmt, '-color_range', 'tv',
 		'-fps_mode', 'cfr', '-r', String(FPS),
 		'-c:a', audio.codec, '-b:a', audio.bitrate, '-ar', String(audio.muestreo), '-ac', String(audio.canales),
 		'-map_metadata', '-1', '-map_chapters', '-1',
@@ -594,7 +603,11 @@ export async function generarBase(opciones: OpcionesBase): Promise<ResultadoBase
 	opciones.alEmpezar?.(tramos, F);
 	try {
 		const filtro = construirFiltro(tramos, {video: sondeo.video.indice, audio: sondeo.audio!.indice}, encuadre?.recorte ?? null, F, lienzo);
-		await correrFfmpeg(argumentosBase(original, temporal, filtro), {
+		// Windows no admite comandos de más de 32 767 letras, y un video con muchos cortes los pasa: el filtro va en un archivo.
+		const enArchivo = process.platform === 'win32' && filtro.length > 28_000;
+		if (enArchivo) writeFileSync(`${temporal}.filtro.txt`, filtro);
+		const args = argumentosBase(original, temporal, enArchivo ? `${temporal}.filtro.txt` : filtro);
+		await correrFfmpeg(enArchivo ? args.map((x) => (x === '-filter_complex' ? opcionFiltroEnArchivo(spawnSync('ffmpeg', ['-version'], {encoding: 'utf8'}).stdout ?? '') : x)) : args, {
 			que: `generar la base de ${slug}`,
 			duracionTotal: cuadrosEsperados / FPS,
 			alProgreso: opciones.alProgreso,
@@ -603,6 +616,8 @@ export async function generarBase(opciones: OpcionesBase): Promise<ResultadoBase
 		rmSync(temporal, {force: true});
 		registrarEtapa(slug, etapa, {estado: 'fallida', entradas, parametros}, proyectos);
 		throw error;
+	} finally {
+		borrarTemporal(`${temporal}.filtro.txt`);
 	}
 
 	const verificacion = verificarBase(await sondear(temporal), cuadrosEsperados, lienzo);
@@ -610,7 +625,7 @@ export async function generarBase(opciones: OpcionesBase): Promise<ResultadoBase
 		registrarEtapa(slug, etapa, {estado: 'fallida', entradas, parametros, extra: {verificacion}}, proyectos);
 		throw fallo(`verificar la base de ${slug}`, verificacion.problemas.join('; '), `revisa ${relative(RAIZ, temporal)} y avísame`, 1, verificacion);
 	}
-	renameSync(temporal, destino);
+	renombrar(temporal, destino);
 
 	const archivo = await hashearArchivo(destino, dir);
 	const segundos = (performance.now() - t0) / 1000;

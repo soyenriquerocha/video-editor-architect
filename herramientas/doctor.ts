@@ -22,6 +22,7 @@ import {homedir} from 'node:os';
 import {dirname, join, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {correr, esPrincipal, fallo} from './lib/fallo';
+import {fuentesFaltantes} from './lib/fuentes-ofl.ts';
 import {
 	binarioVision,
 	comoInstalar,
@@ -276,7 +277,7 @@ export function chequeosLlaves({home, env}: {home: string; env: Entorno}): {
 	const ruta = rutaArchivoLlaves(home);
 	if (existsSync(ruta)) {
 		const permisos = statSync(ruta).mode & 0o777;
-		if (permisos & 0o077) {
+		if (process.platform !== 'win32' && permisos & 0o077) {
 			notas.push(`${corta(ruta, home)} tiene permisos ${permisos.toString(8)}: déjalo en 600 con chmod 600.`);
 		}
 	}
@@ -502,6 +503,17 @@ export type Dependencia = {
 
 const TODOS: readonly Sistema[] = ['mac', 'windows', 'linux'];
 
+/** Las letras de títulos y subtítulos (biblioteca/fuentes): sin ellas la edición se detiene al medir el texto. */
+function chequeoFuentes(raiz: string): Chequeo {
+	const faltan = fuentesFaltantes(raiz);
+	return {
+		item: 'Fuentes (letras)',
+		ok: faltan.length === 0,
+		obligatorio: true,
+		detalle: faltan.length ? `faltan ${faltan.length} (${faltan.slice(0, 3).join(', ')}${faltan.length > 3 ? '…' : ''}) → npx tsx herramientas/instalar.ts --solo fuentes --si` : 'todas en biblioteca/fuentes',
+	};
+}
+
 /** Lo que el editor necesita, en datos: qué, si es obligatorio, en qué sistemas y cómo se revisa. */
 export const DEPENDENCIAS: readonly Dependencia[] = [
 	{item: 'Node ≥ 24', obligatorio: true, sistemas: TODOS, revisar: () => chequeoNode()},
@@ -524,6 +536,7 @@ export const DEPENDENCIAS: readonly Dependencia[] = [
 	{item: 'uv', obligatorio: true, sistemas: TODOS, revisar: (c) => chequeoUv(c.s)},
 	{item: '.venv (fonttools + pathops)', obligatorio: true, sistemas: TODOS, revisar: (c) => chequeoVenv(c.raiz, c.s)},
 	{item: 'Visión (OCR, cara, silueta)', obligatorio: true, sistemas: TODOS, revisar: (c) => chequeoVision(c.raiz, c.s)},
+	{item: 'Fuentes (letras)', obligatorio: true, sistemas: TODOS, revisar: (c) => chequeoFuentes(c.raiz)},
 	{item: 'swiftc', obligatorio: false, sistemas: ['mac'], revisar: () => chequeoSwift()},
 	{item: 'yt-dlp', obligatorio: false, sistemas: TODOS, revisar: (c) => chequeoYtDlp(c.s)},
 	{item: 'Alineación (alinear.py)', obligatorio: false, sistemas: TODOS, revisar: (c) => chequeoAlinear(c.raiz, c.s)},

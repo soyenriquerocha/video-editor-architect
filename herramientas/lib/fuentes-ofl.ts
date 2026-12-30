@@ -12,15 +12,16 @@
  * 1. Baja la fuente (variable o estática) y su OFL.txt, y revisa su sha256.
  * 2. Si es variable, saca cada instancia estática con el fonttools del .venv (`python -m fontTools`):
  *    --static --remove-overlaps --update-name-table --no-recalc-timestamp (el mismo archivo da el mismo sha256).
- * 3. Revisa el sha256 de cada instancia y solo entonces la mueve a biblioteca/fuentes/<familia>/.
- * Si algo no cuadra, para sin dejar archivos a medias.
+ * 3. En Mac revisa también el sha256 de cada instancia (ver instanciaIdentica) y solo entonces la mueve a biblioteca/fuentes/<familia>/.
+ * Si algo no cuadra en una familia, no deja archivos a medias, sigue con las demás y lo avisa al final.
  */
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {fallo} from './fallo.ts';
+import {borrarTemporal} from './bundle.ts';
+import {fallo, FalloEditor} from './fallo.ts';
 import {pythonVenv, RAIZ_PROYECTO} from './plataforma.ts';
 
 export const COMMIT_FUENTES = '9710da1eacb3be272583c3224dcb70f9da6eadbb';
@@ -31,8 +32,8 @@ export type FamiliaOfl = {
 	carpeta: string;
 	/** Ruta dentro de google/fonts/ofl (ya codificada para URL). */
 	fuente: string;
-	/** sha256 de la fuente bajada (null si el script original no lo fijaba: entonces se revisa la instancia). */
-	sha256Fuente: string | null;
+	/** sha256 de la fuente bajada. */
+	sha256Fuente: string;
 	ofl: {ruta: string; sha256: string};
 	/** Variable → instancias que se sacan con fonttools. Estática → se copia tal cual con este nombre. */
 	instancias: Instancia[] | {archivo: string};
@@ -105,7 +106,7 @@ export const FAMILIAS_OFL: readonly FamiliaOfl[] = [
 	{
 		carpeta: 'caveat',
 		fuente: 'caveat/Caveat%5Bwght%5D.ttf',
-		sha256Fuente: null,
+		sha256Fuente: '0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988',
 		ofl: {ruta: 'caveat/OFL.txt', sha256: '1f9d81d094273d82f3898a1ee8b598a717d050ecbf5ff7bede105b704880157b'},
 		instancias: [{archivo: 'Caveat-Bold.ttf', sha256: '87d9a31f0993aada44ccd0a9f91faf92407f6f08c71afb410181afb85f1f49f8', ejes: ['wght=700']}],
 	},
@@ -121,9 +122,15 @@ export function fuentesFaltantes(raiz: string = RAIZ_PROYECTO, existe: (ruta: st
 	return archivosFuentes().filter((r) => !existe(join(raiz, 'biblioteca', 'fuentes', ...r.split('/'))));
 }
 
+/**
+ * ¿La instancia tiene que salir byte por byte igual que en nuestra Mac? En Windows y Linux el mismo fonttools redondea
+ * distinto algunos contornos (Inter): ahí basta con que la fuente original cuadre con su sha256, que ya se revisó.
+ */
+export const instanciaIdentica = (plataforma: string = process.platform): boolean => plataforma === 'darwin';
+
 const sha256 = (datos: Buffer): string => createHash('sha256').update(datos).digest('hex');
 
-async function bajarRevisado(url: string, esperado: string | null): Promise<Buffer> {
+async function bajarRevisado(url: string, esperado: string): Promise<Buffer> {
 	let respuesta: Response;
 	try {
 		respuesta = await fetch(url, {signal: AbortSignal.timeout(180_000)});
@@ -132,7 +139,7 @@ async function bajarRevisado(url: string, esperado: string | null): Promise<Buff
 	}
 	if (!respuesta.ok) throw fallo('bajar las fuentes', `${url} respondió ${respuesta.status}`, 'revisa tu conexión y vuelve a correr el instalador', 3);
 	const datos = Buffer.from(await respuesta.arrayBuffer());
-	if (esperado && sha256(datos) !== esperado) {
+	if (sha256(datos) !== esperado) {
 		throw fallo('bajar las fuentes', `${url.split('/').pop()} llegó con otro sha256 (esperaba ${esperado.slice(0, 12)}…)`, 'no la uses; revisa el commit de google/fonts antes de seguir', 3);
 	}
 	return datos;
@@ -154,41 +161,53 @@ export async function prepararFuentes(op: {raiz?: string; python?: string; todas
 	}
 	const temporal = mkdtempSync(join(tmpdir(), 'editor-fuentes-'));
 	const escritos: string[] = [];
+	/** Una familia que falla no detiene a las demás: se avisa al final. */
+	const fallas: Array<{carpeta: string; error: FalloEditor}> = [];
 	try {
 		for (const f of familias) {
-			const destino = join(raiz, 'biblioteca', 'fuentes', f.carpeta);
-			mkdirSync(destino, {recursive: true});
-			const fuente = await bajarRevisado(`${URL_BASE}/${f.fuente}`, f.sha256Fuente);
-			const ofl = await bajarRevisado(`${URL_BASE}/${f.ofl.ruta}`, f.ofl.sha256);
-			if (!Array.isArray(f.instancias)) {
-				writeFileSync(join(destino, f.instancias.archivo), fuente);
-				escritos.push(`${f.carpeta}/${f.instancias.archivo}`);
-			} else {
-				const variable = join(temporal, `${f.carpeta}-variable.ttf`);
-				writeFileSync(variable, fuente);
-				for (const inst of f.instancias) {
-					const salida = join(temporal, inst.archivo);
-					const r = spawnSync(
-						python,
-						['-m', 'fontTools', 'varLib.instancer', '-q', '--static', '--remove-overlaps', '--no-recalc-timestamp', '--update-name-table', '-o', salida, variable, ...inst.ejes],
-						{encoding: 'utf8', windowsHide: true},
-					);
-					if (r.status !== 0 || !existsSync(salida)) {
-						throw fallo('preparar las fuentes', `fonttools no pudo instanciar ${inst.archivo}`, 'revisa que el .venv traiga fonttools y skia-pathops (npx tsx herramientas/doctor.ts)', 1, r.stderr);
+			try {
+				const destino = join(raiz, 'biblioteca', 'fuentes', f.carpeta);
+				mkdirSync(destino, {recursive: true});
+				const fuente = await bajarRevisado(`${URL_BASE}/${f.fuente}`, f.sha256Fuente);
+				const ofl = await bajarRevisado(`${URL_BASE}/${f.ofl.ruta}`, f.ofl.sha256);
+				if (!Array.isArray(f.instancias)) {
+					writeFileSync(join(destino, f.instancias.archivo), fuente);
+					escritos.push(`${f.carpeta}/${f.instancias.archivo}`);
+				} else {
+					const variable = join(temporal, `${f.carpeta}-variable.ttf`);
+					writeFileSync(variable, fuente);
+					for (const inst of f.instancias) {
+						const salida = join(temporal, inst.archivo);
+						const r = spawnSync(
+							python,
+							['-m', 'fontTools', 'varLib.instancer', '-q', '--static', '--remove-overlaps', '--no-recalc-timestamp', '--update-name-table', '-o', salida, variable, ...inst.ejes],
+							{encoding: 'utf8', windowsHide: true},
+						);
+						if (r.status !== 0 || !existsSync(salida)) {
+							throw fallo('preparar las fuentes', `fonttools no pudo instanciar ${inst.archivo}`, 'revisa que el .venv traiga fonttools y skia-pathops (npx tsx herramientas/doctor.ts)', 1, r.stderr);
+						}
+						const real = sha256(readFileSync(salida));
+						if (real !== inst.sha256 && instanciaIdentica()) {
+							throw fallo('preparar las fuentes', `${inst.archivo} salió con otro sha256 (${real.slice(0, 12)}…)`, 'usa las versiones fijas de herramientas/py/requirements.txt (fonttools 4.63.0, skia-pathops 0.9.2)', 1);
+						}
+						copyFileSync(salida, join(destino, inst.archivo)); // copia: temporal y proyecto pueden estar en discos distintos
+						escritos.push(`${f.carpeta}/${inst.archivo}`);
 					}
-					const real = sha256(readFileSync(salida));
-					if (real !== inst.sha256) {
-						throw fallo('preparar las fuentes', `${inst.archivo} salió con otro sha256 (${real.slice(0, 12)}…)`, 'usa las versiones fijas de herramientas/py/requirements.txt (fonttools 4.63.0, skia-pathops 0.9.2)', 1);
-					}
-					copyFileSync(salida, join(destino, inst.archivo)); // copia: temporal y proyecto pueden estar en discos distintos
-					escritos.push(`${f.carpeta}/${inst.archivo}`);
 				}
+				writeFileSync(join(destino, 'OFL.txt'), ofl);
+				log(`  ✔ ${f.carpeta}`);
+			} catch (error) {
+				if (!(error instanceof FalloEditor)) throw error;
+				fallas.push({carpeta: f.carpeta, error});
+				log(`  ✖ ${f.carpeta}: ${error.porque}`);
 			}
-			writeFileSync(join(destino, 'OFL.txt'), ofl);
-			log(`  ✔ ${f.carpeta}`);
 		}
 	} finally {
-		rmSync(temporal, {recursive: true, force: true});
+		borrarTemporal(temporal);
+	}
+	if (fallas.length) {
+		const {error} = fallas[0];
+		throw fallo('preparar las fuentes', `${fallas.length} de ${familias.length} familias no quedaron (${fallas.map((x) => x.carpeta).join(', ')}): ${error.porque}`, error.siguientePaso, error.codigo, error.detalle);
 	}
 	return escritos;
 }

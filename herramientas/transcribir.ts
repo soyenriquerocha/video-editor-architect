@@ -25,6 +25,7 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
+import {availableParallelism} from 'node:os';
 import {basename, dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {energiaEnIntervalo, energiaPorVentana, escribirWav, leerWav, mediana, muestraEn, type Wav} from './lib/energia';
@@ -32,14 +33,15 @@ import {correr, esPrincipal, fallo} from './lib/fallo';
 import {parsearWhisperJson, type PalabraWhisper} from './lib/whisper-json';
 import {ajustarInicios} from './lib/inicio-voz';
 import {esSlugValido, REGLA_SLUG} from './lib/slug';
-import {comoInstalar, ejecutable, nombreEjecutable, rutaModeloWhisper} from './lib/plataforma';
+import {comoInstalar, ejecutable, modeloParaWhisper, nombreEjecutable, promptParaWhisper, rutaModeloWhisper} from './lib/plataforma';
 
 export const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Parámetros fijos del pipeline (la compuerta de tiempos mide exactamente esto). */
 export const PARAMETROS = {
 	idioma: 'es',
-	hilos: 8,
+	/** 8 o los núcleos que haya: con más hilos que núcleos whisper.cpp se vuelve mucho más lento. */
+	hilos: Math.min(8, availableParallelism()),
 	unirMenosDeS: 0.3,
 	margenS: 0.2,
 	descartarBajoMedianaDb: 30,
@@ -158,7 +160,9 @@ export function ubicarHerramientas(): Herramientas {
  * whisper-vad-speech-segments 1.8.4 imprime "Speech segment N: start = X, end = Y" en CENTÉSIMAS de segundo.
  */
 export function detectarVoz(rutaWav: string, h: Herramientas, duracionS: number): TramoVad[] {
-	const r = spawnSync(h.vadCli, ['-vm', h.modeloVad, '-f', rutaWav, '-np'], {
+	const vad = modeloParaWhisper(h.modeloVad);
+	const r = spawnSync(h.vadCli, ['-vm', vad.arg, '-f', resolve(rutaWav), '-np'], {
+		cwd: vad.cwd,
 		encoding: 'utf8',
 		maxBuffer: 64 * 1024 * 1024,
 		timeout: 10 * 60 * 1000,
@@ -223,6 +227,9 @@ export function promptVocabulario(rutaVocabulario = join(RAIZ, 'biblioteca', 'vo
 	}
 }
 
+/** Cuánto se espera a whisper: 10 min por cada ventana de 30 s (en una PC de 2 núcleos medimos ~3.5), nunca menos de 15. */
+export const topeWhisperMs = (segundos: number): number => Math.max(15, 10 * Math.ceil(segundos / 30)) * 60_000;
+
 export function argumentosWhisper(h: Herramientas, rutaTramo: string, baseSalida: string, prompt: string): string[] {
 	const args = ['-m', h.modelo, '-f', rutaTramo, '-of', baseSalida, '-l', PARAMETROS.idioma, '-nfa', '--dtw', 'large.v3', '-ojf', '-sns'];
 	if (prompt) args.push('--prompt', prompt, '--carry-initial-prompt');
@@ -261,13 +268,15 @@ export function transcribirTramo(
 
 	if (!reusable) {
 		escribirWav(rutaTramo, muestras, wav.frecuencia);
-		const r = spawnSync(h.whisperCli, args, {maxBuffer: 256 * 1024 * 1024, timeout: 15 * 60 * 1000});
+		const m = modeloParaWhisper(h.modelo);
+		const paraCorrer = args.map((x) => (x === h.modelo ? m.arg : x === prompt ? promptParaWhisper(x) : x));
+		const r = spawnSync(h.whisperCli, paraCorrer, {cwd: m.cwd, maxBuffer: 256 * 1024 * 1024, timeout: topeWhisperMs((b - a) / wav.frecuencia)});
 		writeFileSync(`${base}.log`, Buffer.concat([r.stdout ?? Buffer.alloc(0), Buffer.from('\n--- stderr ---\n'), r.stderr ?? Buffer.alloc(0)]));
 		if (r.status !== 0 || !existsSync(rutaJson)) {
 			throw fallo(
 				`transcribir el ${nombre}`,
-				`whisper-cli salió con código ${r.status ?? r.signal}`,
-				`revisa ${base}.log y vuelve a correr con --forzar`,
+				(r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT' ? 'whisper tardó demasiado: esta computadora va muy lenta para este video' : `whisper-cli salió con código ${r.status ?? r.signal}`,
+				(r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT' ? 'cierra otros programas y vuelve a correr este paso (lo ya transcrito no se repite), o usa un video más corto' : `revisa ${base}.log y vuelve a correr con --forzar`,
 				1,
 			);
 		}

@@ -20,12 +20,13 @@
  */
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {basename, dirname, join} from 'node:path';
 import {z} from 'zod';
 import {fallo} from './fallo.ts';
 import {fuentesSfxDe, leerCreador} from './creador.ts';
 import {RAIZ} from './manifest.ts';
+import {renombrar} from './renombrar.ts';
 
 // ───────────────────────────── Constantes ─────────────────────────────
 
@@ -346,7 +347,7 @@ export function escribirJson(ruta: string, datos: unknown): void {
 	mkdirSync(dirname(ruta), {recursive: true});
 	const tmp = `${ruta}.tmp-${process.pid}`;
 	writeFileSync(tmp, `${JSON.stringify(datos, null, '\t')}\n`);
-	renameSync(tmp, ruta);
+	renombrar(tmp, ruta);
 }
 
 // ───────────────────────────── Semilla ─────────────────────────────

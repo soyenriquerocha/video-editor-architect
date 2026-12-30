@@ -42,7 +42,8 @@
  */
 import {Resvg} from '@resvg/resvg-js';
 import {spawnSync} from 'node:child_process';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {renombrar} from '../lib/renombrar.ts';
 import {tmpdir} from 'node:os';
 import {join, relative, sep} from 'node:path';
 import {parseArgs} from 'node:util';
@@ -204,7 +205,7 @@ function escribirAtomico(ruta: string, contenido: string | Buffer): void {
 	mkdirSync(join(ruta, '..'), {recursive: true});
 	const temporal = `${ruta}.${process.pid}.tmp`;
 	writeFileSync(temporal, contenido);
-	renameSync(temporal, ruta);
+	renombrar(temporal, ruta);
 }
 
 const slugTitulo = (t: string) =>

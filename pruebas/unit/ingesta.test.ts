@@ -357,7 +357,7 @@ describe('base: tramos, filtro y verificación', () => {
 		expect(filtro).toContain('[as0]atrim=start_pts=480000:end_pts=624000,asetpts=PTS-STARTPTS,afade=t=in:ss=0:ns=720,afade=t=out:ss=143280:ns=720[a0]');
 		expect(filtro).toContain('[as1]atrim=start_pts=720000:end_pts=865600,asetpts=PTS-STARTPTS,afade=t=in:ss=0:ns=720,afade=t=out:ss=144880:ns=720[a1]');
 		expect(filtro).toContain('[v0][a0][v1][a1]concat=n=2:v=1:a=1[vc][ac]');
-		expect(filtro).toContain('[vc]scale=1440:2560:force_original_aspect_ratio=increase:flags=lanczos,crop=1440:2560,setsar=1,format=yuv420p[vout]');
+		expect(filtro).toContain('[vc]scale=1440:2560:force_original_aspect_ratio=increase:flags=lanczos:out_range=tv,crop=1440:2560,setsar=1,format=yuv420p[vout]');
 		// Un tramo de 1 cuadro (1600 muestras): los fades no se enciman.
 		expect(construirFiltro([{inicio: 0, fin: 1}], {video: 0, audio: 1})).toContain('afade=t=in:ss=0:ns=720,afade=t=out:ss=880:ns=720');
 	});

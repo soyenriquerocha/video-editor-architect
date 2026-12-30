@@ -575,7 +575,7 @@ function escribirSalida(ruta: string, datos: unknown, reemplazar: boolean): void
 }
 
 const slugDeRuta = (ruta: string): string => {
-	const partes = resolve(ruta).split('/');
+	const partes = resolve(ruta).split(/[\\/]/);
 	const i = partes.lastIndexOf('proyectos');
 	return i >= 0 && partes[i + 1] ? partes[i + 1] : basename(ruta).replace(/\.json$/, '');
 };

@@ -16,12 +16,13 @@
  * El sha256 se calcula por streaming (no carga el archivo a memoria) y nunca escribe en el original.
  */
 import {createHash} from 'node:crypto';
-import {createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync} from 'node:fs';
+import {createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync} from 'node:fs';
 import {dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
 import {fallo} from './fallo.ts';
 import {esSlugValido} from './slug';
+import {renombrar} from './renombrar.ts';
 
 /** Raíz del proyecto (dos niveles arriba de herramientas/lib/). */
 export const RAIZ = fileURLToPath(new URL('../../', import.meta.url));
@@ -151,7 +152,7 @@ export function escribirManifest(manifest: Manifest, proyectos = DIR_PROYECTOS):
 	mkdirSync(dirname(ruta), {recursive: true});
 	const temporal = `${ruta}.tmp-${process.pid}`;
 	writeFileSync(temporal, `${JSON.stringify(manifest, null, '\t')}\n`);
-	renameSync(temporal, ruta);
+	renombrar(temporal, ruta);
 }
 
 /** Lee (o crea) el manifest, le aplica el cambio y lo guarda. */

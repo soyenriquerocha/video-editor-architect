@@ -23,7 +23,7 @@
  * Corre fuera del sandbox (comando excluido): whisper-cli usa Metal. Lee tus archivos y nada más.
  */
 import {spawnSync} from 'node:child_process';
-import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {basename, join, relative} from 'node:path';
 import {parseArgs} from 'node:util';
 import {EdicionValidada, type Edicion} from '../src/esquema/edicion.ts';
@@ -36,6 +36,7 @@ import {actualizarReporte, contarChecks, crearCheck, fraseConteo, leerReporte, r
 import {extraerAudio16k, mapeoDesdeTramos, medirSincronia, MOTIVOS_EXCLUSION, SINCRONIA, type FuenteSincronia, type Mapeo, type MotivoExclusion, type ResultadoSincronia} from './lib/sincronia.ts';
 import {elegirVersion, rutaEdicion, verificarVideo, type Esperado} from './render.ts';
 import {rutaEnPublic} from './validar.ts';
+import {renombrar} from './lib/renombrar.ts';
 
 export const FPS = 30;
 const USO =
@@ -138,8 +139,8 @@ export function extraerStills(video: string, pedidos: PedidoStill[], dir: string
 			const nombre = `c${String(p.cuadro).padStart(6, '0')}.jpg`;
 			const ruta = join(dirStills, nombre);
 			const mini = join(dirMinis, nombre);
-			renameSync(join(dirStills, salidos[i]), ruta);
-			renameSync(join(dirMinis, salidos[i]), mini);
+			renombrar(join(dirStills, salidos[i]), ruta);
+			renombrar(join(dirMinis, salidos[i]), mini);
 			salida.push({...p, t: p.cuadro / FPS, ruta, mini});
 		});
 	}

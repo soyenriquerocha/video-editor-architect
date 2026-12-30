@@ -23,11 +23,20 @@
 import {spawnSync} from 'node:child_process';
 import {accessSync, constants, existsSync, readdirSync, statSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {dirname, join, resolve} from 'node:path';
+import {dirname, join, resolve, win32} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 /** Raíz del proyecto (sin importar manifest.ts, para que esto no arrastre dependencias). */
 export const RAIZ_PROYECTO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/**
+ * Cómo correr otra herramienta del editor: node con el tsx del proyecto. No se usa `npx`: en Windows es `npx.cmd` y Node
+ * no lo arranca sin una shell (ENOENT / EINVAL).
+ */
+export const comandoTsx = (script: string, args: readonly string[] = []): {programa: string; args: string[]} => ({
+	programa: process.execPath,
+	args: [join(RAIZ_PROYECTO, 'node_modules', 'tsx', 'dist', 'cli.mjs'), script, ...args],
+});
 
 export type Sistema = 'mac' | 'windows' | 'linux';
 type Entorno = Record<string, string | undefined>;
@@ -198,6 +207,19 @@ export function comandoVision(
 		comoInstalar: `prepara el .venv: ${INSTALAR_PY_VISION}`,
 		env: {EDITOR_MODELOS: rutaModelos(op.env ?? process.env), PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1'},
 	};
+}
+
+/**
+ * Cómo pasarle el modelo a whisper.cpp. En Windows abre los modelos con otra codificación que la de sus argumentos y una
+ * ruta con acentos (C:\\Users\\José\\…) lo cierra: se corre desde la carpeta del modelo y se le da solo el nombre.
+ */
+export function modeloParaWhisper(ruta: string, s: Sistema = sistema()): {arg: string; cwd?: string} {
+	return s === 'windows' ? {arg: win32.basename(ruta), cwd: win32.dirname(ruta)} : {arg: ruta};
+}
+
+/** El vocabulario para whisper.cpp: en Windows sin acentos (llegan rotos por la misma razón). */
+export function promptParaWhisper(prompt: string, s: Sistema = sistema()): string {
+	return s === 'windows' ? prompt.normalize('NFD').replace(/\p{M}/gu, '') : prompt;
 }
 
 /** Lo primero que falta para correr el comando (null si está todo). */

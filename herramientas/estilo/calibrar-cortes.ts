@@ -48,7 +48,8 @@
  */
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {renombrar} from '../lib/renombrar.ts';
 import {basename, extname, join, relative, resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {
@@ -1694,7 +1695,7 @@ export async function calibrarCortes(op: OpcionesEtapa = {}): Promise<{calibraci
 	const escribir = (ruta: string, contenido: string) => {
 		const temporal = `${ruta}.tmp-${process.pid}`;
 		writeFileSync(temporal, contenido);
-		renameSync(temporal, ruta);
+		renombrar(temporal, ruta);
 		archivos.push(ruta);
 	};
 	mkdirSync(join(salida, '..'), {recursive: true});

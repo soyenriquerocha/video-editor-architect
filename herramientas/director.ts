@@ -86,7 +86,7 @@ export function editadaAMano(ruta: string): boolean {
 
 function leerJson(ruta: string, que: string, siguiente: string): unknown {
 	try {
-		return JSON.parse(readFileSync(ruta, 'utf8'));
+		return JSON.parse(readFileSync(ruta, 'utf8').replace(/^\uFEFF/, ''));
 	} catch (error) {
 		throw fallo(que, `${relative(RAIZ, ruta)} no es JSON válido`, siguiente, 2, error);
 	}

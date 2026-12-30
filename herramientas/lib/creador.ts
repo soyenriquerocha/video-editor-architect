@@ -74,10 +74,10 @@ export type Creador = z.infer<typeof CreadorEsquema>;
 /** El creador neutro: lo que usa el motor si no hay creador.json. */
 export const CREADOR_NEUTRO: Creador = CreadorEsquema.parse({});
 
-/** `~` y `~/x` → ruta absoluta en el home; lo relativo se resuelve contra `base` (la raíz por defecto). */
+/** `~`, `~/x` y `~\x` → ruta absoluta en el home; lo relativo se resuelve contra `base` (la raíz por defecto). */
 export function expandirRuta(p: string, base: string = RAIZ_CREADOR): string {
 	if (p === '~') return homedir();
-	if (p.startsWith('~/')) return join(homedir(), p.slice(2));
+	if (/^~[\\/]/.test(p)) return join(homedir(), p.slice(2));
 	return isAbsolute(p) ? p : resolve(base, p);
 }
 
@@ -92,7 +92,7 @@ export function leerCreador(opciones: {raiz?: string} = {}): Creador {
 	if (!existsSync(ruta)) return structuredClone(CREADOR_NEUTRO);
 	let datos: unknown;
 	try {
-		datos = JSON.parse(readFileSync(ruta, 'utf8'));
+		datos = JSON.parse(readFileSync(ruta, 'utf8').replace(/^\uFEFF/, ''));
 	} catch {
 		throw fallo('leer creador.json', `${ARCHIVO_CREADOR} no es JSON válido`, 'corrígelo (copia creador.example.json si lo necesitas)', 2);
 	}

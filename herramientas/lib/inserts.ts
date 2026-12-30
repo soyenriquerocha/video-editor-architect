@@ -38,7 +38,7 @@
  */
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {basename, extname, join, resolve, sep} from 'node:path';
 import {inflateSync} from 'node:zlib';
 import {z} from 'zod';
@@ -48,6 +48,7 @@ import {escanearImagen, type ResultadoEscaneo} from '../grabador/secretos.ts';
 import {fallo, FalloEditor} from './fallo.ts';
 import {correrFfmpeg, normalizarGrados, rotacionDeMatriz, sondear, type Sondeo} from './ffprobe.ts';
 import {DIR_PROYECTOS, dirProyecto, hashParametros, huellaOriginal, registrarEtapa, rutaSalidaSegura, validarSlug, type HuellaOriginal} from './manifest.ts';
+import {renombrar} from './renombrar.ts';
 
 // ───────────────────────── parámetros ─────────────────────────
 
@@ -1054,7 +1055,7 @@ export function escribirMeta(dir: string, meta: MetaInsert): void {
 	const ruta = rutaMeta(dir, meta.id);
 	const tmp = `${ruta}.tmp-${process.pid}`;
 	writeFileSync(tmp, `${JSON.stringify(MetaInsert.parse(meta), null, '\t')}\n`);
-	renameSync(tmp, ruta);
+	renombrar(tmp, ruta);
 }
 
 export function listarMetas(dir: string): MetaInsert[] {
@@ -1250,11 +1251,11 @@ export async function procesarInserts(op: OpcionesProcesar): Promise<ResultadoIn
 				if (a.tipo === 'video') {
 					const s = sondeos.get(a.ruta) as Sondeo;
 					const r = await procesarVideo(a.ruta, temporal, s);
-					renameSync(temporal, destino);
+					renombrar(temporal, destino);
 					meta = {...base, ancho: r.ancho, alto: r.alto, duracion_s: r.duracion_s, fps: INSERTS.video.fps, cuadros: r.cuadros, tiene_audio: r.tiene_audio, rotacion_original: s.video.rotacion, espejo: false, procesado_en: new Date().toISOString(), salida: {sha256: '', bytes: 0}, detalle: r.detalle, revision: revisionNoAplica(), avisos: r.avisos};
 				} else {
 					const r = procesarImagen(a.ruta, temporal);
-					renameSync(temporal, destino);
+					renombrar(temporal, destino);
 					meta = {...base, ancho: r.ancho, alto: r.alto, duracion_s: null, fps: null, cuadros: null, tiene_audio: false, rotacion_original: r.rotacion, espejo: r.espejo, procesado_en: new Date().toISOString(), salida: {sha256: '', bytes: 0}, detalle: r.detalle, revision: revisionSinEscanear(slug, op.ocr === false ? 'se procesó con --sin-ocr' : 'todavía no pasa por el OCR'), avisos: r.avisos};
 				}
 			} finally {

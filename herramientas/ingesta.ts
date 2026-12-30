@@ -15,7 +15,7 @@
  * Si la etapa ya está vigente (mismo original, mismos parámetros, wav en su lugar) no se rehace; --forzar la rehace.
  * Sin --slug, el slug sale de la fecha de grabación y el nombre del archivo (p. ej. 2026-08-27-img-3905).
  */
-import {mkdirSync, realpathSync, renameSync, rmSync, statSync} from 'node:fs';
+import {mkdirSync, realpathSync, rmSync, statSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {basename, extname, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -37,6 +37,7 @@ import {
 	type ArchivoHash,
 	type HuellaOriginal,
 } from './lib/manifest.ts';
+import {renombrar} from './lib/renombrar.ts';
 
 export const NOMBRE_WAV = 'audio16k.wav';
 
@@ -198,7 +199,7 @@ export async function ingerir({ruta, slug, forzar = false, proyectos = DIR_PROYE
 	try {
 		await correrFfmpeg(argumentosAudio16k(original, indiceAudio, temporal), {que: `sacar el audio de ${nombre}`});
 		duracionWav = await verificarWav(temporal, sondeo);
-		renameSync(temporal, destino);
+		renombrar(temporal, destino);
 	} catch (error) {
 		rmSync(temporal, {force: true});
 		registrarEtapa(elSlug, 'ingesta', {estado: 'fallida', entradas, parametros}, proyectos);

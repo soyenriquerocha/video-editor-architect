@@ -19,7 +19,7 @@
  */
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {basename, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {normalizarPalabras, similitudTexto, wer} from '../emparejar.ts';
@@ -28,6 +28,8 @@ import {fallo, FalloEditor, registrarDetalle} from './fallo.ts';
 import {RAIZ} from './manifest.ts';
 import {crearCheck, type Check} from './reporte.ts';
 import {extraerAudio16k} from './sincronia.ts';
+import {renombrar} from './renombrar.ts';
+import {modeloParaWhisper} from './plataforma.ts';
 
 export const CRITERIOS_AB = {
 	duracionRelativa: 0.15,
@@ -292,7 +294,8 @@ export function transcribirTexto(video: string, dirTrabajo: string, nombre: stri
 	const clave = createHash('sha256').update(readFileSync(wav)).update(`\u0000${h.version}\u0000${args.slice(2).join('\u0000')}`).digest('hex');
 	const rutaClave = `${base}.clave`;
 	if (existsSync(txt) && existsSync(rutaClave) && readFileSync(rutaClave, 'utf8').trim() === clave) return readFileSync(txt, 'utf8');
-	const r = spawnSync(h.whisperCli, args, {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 20 * 60 * 1000});
+	const m = modeloParaWhisper(h.modelo);
+	const r = spawnSync(h.whisperCli, args.map((x) => (x === h.modelo ? m.arg : x)), {cwd: m.cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 20 * 60 * 1000});
 	if (r.status !== 0 || !existsSync(txt)) {
 		throw fallo(`transcribir ${basename(video)} para el A/B`, `whisper-cli salió con código ${r.status ?? r.signal}`, 'si corriste dentro del sandbox, corre qa.ts solo en su llamada de Bash (Metal no funciona en el sandbox); si no, revisa proyectos/_logs/fallos.log', 1, {stderr: r.stderr?.slice(-3000)});
 	}
@@ -349,7 +352,7 @@ export async function ladoALado(opciones: {render: string; publicado: string; sa
 		rmSync(temporal, {force: true});
 		throw fallo('armar el video lado a lado', `ffmpeg salió con código ${r.status ?? r.signal}`, 'revisa proyectos/_logs/fallos.log y avísame', 1, {args, stderr: r.stderr?.slice(-3000)});
 	}
-	renameSync(temporal, opciones.salida);
+	renombrar(temporal, opciones.salida);
 	return {ruta: opciones.salida, duracion_s: Math.round(total * 1000) / 1000};
 }
 

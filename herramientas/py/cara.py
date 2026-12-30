@@ -278,10 +278,11 @@ def preparar(silueta: bool):
 		from mediapipe.tasks.python import BaseOptions, vision  # noqa: PLC0415
 	except ImportError:
 		salir_con_fallo('preparar la búsqueda de caras', 'falta mediapipe en el .venv', 'corre uv pip install --python <python del .venv> -r herramientas/py/requirements.txt', 2)
+	# Los bytes y no la ruta: en Windows MediaPipe no abre una ruta con acentos (C:\Users\José\…).
 	try:
 		landmarker = vision.FaceLandmarker.create_from_options(
 			vision.FaceLandmarkerOptions(
-				base_options=BaseOptions(model_asset_path=str(asegurar_modelo(*MODELOS['landmarker']))),
+				base_options=BaseOptions(model_asset_buffer=asegurar_modelo(*MODELOS['landmarker']).read_bytes()),
 				running_mode=vision.RunningMode.IMAGE,
 				num_faces=4,
 				min_face_detection_confidence=CONFIANZA_SIN_DETECTOR,
@@ -290,7 +291,7 @@ def preparar(silueta: bool):
 		)
 		detector = vision.FaceDetector.create_from_options(
 			vision.FaceDetectorOptions(
-				base_options=BaseOptions(model_asset_path=str(asegurar_modelo(*MODELOS['detector']))),
+				base_options=BaseOptions(model_asset_buffer=asegurar_modelo(*MODELOS['detector']).read_bytes()),
 				running_mode=vision.RunningMode.IMAGE,
 				min_detection_confidence=0.3,
 			)
@@ -299,7 +300,7 @@ def preparar(silueta: bool):
 		if silueta:
 			segmentador = vision.ImageSegmenter.create_from_options(
 				vision.ImageSegmenterOptions(
-					base_options=BaseOptions(model_asset_path=str(asegurar_modelo(*MODELOS['segmentador']))),
+					base_options=BaseOptions(model_asset_buffer=asegurar_modelo(*MODELOS['segmentador']).read_bytes()),
 					running_mode=vision.RunningMode.IMAGE,
 					output_confidence_masks=True,
 					output_category_mask=False,

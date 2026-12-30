@@ -64,7 +64,7 @@ export function abrirFuente(ruta: string): FuenteFk {
 		throw fallo(
 			'medir el ancho del texto',
 			`no existe la fuente ${ruta}`,
-			'corre `sh biblioteca/fuentes/preparar.sh` desde la raíz del proyecto para bajarla y prepararla',
+			'corre `npx tsx herramientas/instalar.ts --solo fuentes --si`',
 			2,
 		);
 	}
@@ -73,7 +73,7 @@ export function abrirFuente(ruta: string): FuenteFk {
 	try {
 		fuente = fontkit.openSync(absoluta);
 	} catch (error) {
-		throw fallo('medir el ancho del texto', `fontkit no pudo abrir ${ruta}`, 'vuelve a correr `sh biblioteca/fuentes/preparar.sh`', 2, error);
+		throw fallo('medir el ancho del texto', `fontkit no pudo abrir ${ruta}`, 'bórrala y corre `npx tsx herramientas/instalar.ts --solo fuentes --si`', 2, error);
 	}
 	if (!esFuenteSimple(fuente)) {
 		throw fallo('medir el ancho del texto', `${ruta} es una colección de fuentes y espero una sola`, 'usa el .ttf de un solo peso', 2);

@@ -34,7 +34,8 @@
 import {spawn, spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
-import {createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync} from 'node:fs';
+import {createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync} from 'node:fs';
+import {renombrar} from './lib/renombrar.ts';
 import * as http from 'node:http';
 import {createRequire} from 'node:module';
 import {homedir, tmpdir} from 'node:os';
@@ -42,6 +43,8 @@ import {dirname, join, resolve, sep} from 'node:path';
 import {parseArgs} from 'node:util';
 import {contextoDoctor, LLAVES, revisarItems, type Contexto} from './doctor.ts';
 import {correr, esPrincipal, fallo, FalloEditor} from './lib/fallo.ts';
+import {borrarTemporal} from './lib/bundle.ts';
+import {carpetasWinget} from './lib/entorno-windows.ts';
 import {fuentesFaltantes, prepararFuentes} from './lib/fuentes-ofl.ts';
 import {
 	binarioVision,
@@ -160,6 +163,17 @@ const MINIMO_WHISPER = 2_900_000_000;
 const MINIMO_VAD = 100_000;
 
 export const API_RELEASES_WHISPER = 'https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=30';
+
+/** La versión con la que probamos en Windows: se usa si GitHub no contesta cuál es la última (limita las consultas por red). */
+export const WHISPER_PROBADO: Readonly<Record<string, AssetElegido>> = {
+	'whisper-bin-x64.zip': {
+		tag: 'b5907',
+		nombre: 'whisper-bin-x64.zip',
+		url: 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip',
+		bytes: 9_168_428,
+		sha256: 'ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b',
+	},
+};
 
 /** Nombre del build oficial de whisper.cpp en sus releases para este sistema y arquitectura (null = no hay). */
 export function assetWhisper(s: Sistema, arch: string): string | null {
@@ -492,7 +506,7 @@ export async function descargar(url: string, destino: string, esperado: Esperado
 		rmSync(parcial, {force: true});
 		throw fallo(`bajar ${que}`, `el archivo ${v.motivo}`, 'vuelve a correr el instalador para bajarlo de nuevo; si se repite, avísame', 3);
 	}
-	renameSync(parcial, destino);
+	renombrar(parcial, destino);
 }
 
 // ───────────────────────── revisar el equipo ─────────────────────────
@@ -538,7 +552,7 @@ export function pathAmpliado(env: Entorno, s: Sistema, home: string, existe: (r:
 	const partes = actual.split(sepPath).filter(Boolean);
 	const extra =
 		s === 'windows'
-			? [join(env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'Microsoft', 'WinGet', 'Links')]
+			? carpetasWinget(env, home, existe)
 			: [...(s === 'mac' ? ['/opt/homebrew/bin', '/usr/local/bin'] : []), join(home, '.local', 'bin'), join(home, '.cargo', 'bin')];
 	for (const dir of extra) if (!partes.includes(dir) && existe(dir)) partes.push(dir);
 	return partes.join(sepPath);
@@ -595,15 +609,15 @@ function buscarArchivo(dir: string, nombre: string): string | null {
 
 /** Baja el build oficial de whisper.cpp (Windows/Linux), lo descomprime y deja las variables. */
 async function instalarWhisperRelease(asset: string, carpeta: string, s: Sistema): Promise<string[]> {
-	let releases: unknown;
+	let releases: unknown = null;
 	try {
 		const r = await fetch(API_RELEASES_WHISPER, {headers: {Accept: 'application/vnd.github+json', 'User-Agent': 'editor-instalador'}, signal: AbortSignal.timeout(30_000)});
 		if (!r.ok) throw new Error(`respondió ${r.status}`);
 		releases = await r.json();
 	} catch (error) {
-		throw fallo('buscar whisper.cpp', `la API de GitHub no respondió (${error instanceof Error ? error.message : String(error)})`, `vuelve a intentarlo en un rato o ${INSTALACION['whisper-cpp'][s]}`, 3);
+		if (!WHISPER_PROBADO[asset]) throw fallo('buscar whisper.cpp', `la API de GitHub no respondió (${error instanceof Error ? error.message : String(error)})`, `vuelve a intentarlo en un rato o ${INSTALACION['whisper-cpp'][s]}`, 3);
 	}
-	const elegido = elegirAssetWhisper(releases, asset);
+	const elegido = elegirAssetWhisper(releases, asset) ?? WHISPER_PROBADO[asset];
 	if (!elegido) throw fallo('buscar whisper.cpp', `ninguna de las últimas releases trae ${asset}`, INSTALACION['whisper-cpp'][s] ?? 'compílalo desde github.com/ggml-org/whisper.cpp', 3);
 	console.log(`     ${elegido.nombre} de la release ${elegido.tag} (${tamano(elegido.bytes)}${elegido.sha256 ? ', con sha256' : ''})`);
 	const temporal = mkdtempSync(join(tmpdir(), 'editor-whisper-'));
@@ -613,7 +627,9 @@ async function instalarWhisperRelease(asset: string, carpeta: string, s: Sistema
 		const destino = join(carpeta, elegido.tag);
 		rmSync(destino, {recursive: true, force: true});
 		mkdirSync(destino, {recursive: true});
-		await correrArgv(['tar', '-xf', archivo, '-C', destino]);
+		// El tar de Windows abre .zip; el de Git Bash, que ahí va primero en el PATH, no.
+		const tar = s === 'windows' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+		await correrArgv([tar, '-xf', archivo, '-C', destino]);
 		const cli = buscarArchivo(destino, nombreEjecutable('whisper-cli', s));
 		if (!cli) throw fallo('instalar whisper.cpp', `${elegido.nombre} no trae whisper-cli`, INSTALACION['whisper-cpp'][s] ?? 'compílalo', 1);
 		const vad = join(dirname(cli), nombreEjecutable('whisper-vad-speech-segments', s));
@@ -623,13 +639,13 @@ async function instalarWhisperRelease(asset: string, carpeta: string, s: Sistema
 		if (s === 'windows') {
 			await correrArgv(['setx', 'EDITOR_WHISPER_CLI', cli]);
 			await correrArgv(['setx', 'EDITOR_VAD_CLI', vad]);
-			avisos.push('Fijé EDITOR_WHISPER_CLI y EDITOR_VAD_CLI para tu usuario: abre una terminal nueva (y reinicia Claude Code) para que las vean.');
+			avisos.push('Fijé EDITOR_WHISPER_CLI y EDITOR_VAD_CLI para tu usuario. El editor ya los encuentra: no hace falta reiniciar nada.');
 		} else {
 			avisos.push(`Agrega a tu perfil (~/.bashrc o ~/.zshrc): export EDITOR_WHISPER_CLI="${cli}" EDITOR_VAD_CLI="${vad}"`);
 		}
 		return avisos;
 	} finally {
-		rmSync(temporal, {recursive: true, force: true});
+		borrarTemporal(temporal);
 	}
 }
 

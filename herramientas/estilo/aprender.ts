@@ -42,11 +42,13 @@
  */
 import {spawn, spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node:fs';
+import {copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {renombrar} from '../lib/renombrar.ts';
 import {basename, dirname, join, relative, resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {correr, esPrincipal, fallo} from '../lib/fallo.ts';
 import {RAIZ} from '../lib/manifest.ts';
+import {comandoTsx} from '../lib/plataforma.ts';
 
 // ───────────────────────────── Rutas ─────────────────────────────
 
@@ -56,7 +58,6 @@ export const RUTA_CORPUS = join(RAIZ, 'estilo', 'corpus.json');
 export const RUTA_MUESTRA = join(RAIZ, 'estilo', 'muestra.json');
 export const RUTA_MINI_ESTILO = join(RAIZ, 'estilo', 'mini-estilo.json');
 export const RUTA_PARES = join(RAIZ, 'pruebas', 'pares.json');
-const TSX_LOCAL = join(RAIZ, 'node_modules', '.bin', 'tsx');
 
 /** Desde esta fecha (UTC) y en 1440×2560, un reel es "reciente" para subtítulos y layout (plan: jun–sep, 1440p). */
 export const DESDE_RECIENTES = '2026-06-01';
@@ -334,7 +335,7 @@ function escribirJsonAtomico(ruta: string, datos: unknown, sangria: string | und
 	mkdirSync(dirname(ruta), {recursive: true});
 	const tmp = `${ruta}.tmp-${process.pid}`;
 	writeFileSync(tmp, `${JSON.stringify(datos, null, sangria)}\n`);
-	renameSync(tmp, ruta);
+	renombrar(tmp, ruta);
 }
 
 function guardarManifestReel(m: ManifestReel): void {
@@ -475,9 +476,9 @@ export function correrTsx(script: string, args: string[], rutaLog: string, timeo
 	mkdirSync(dirname(rutaLog), {recursive: true});
 	const log = createWriteStream(rutaLog);
 	const t0 = performance.now();
-	const [cmd, pre] = existsSync(TSX_LOCAL) ? [TSX_LOCAL, [] as string[]] : ['npx', ['tsx']];
+	const {programa: cmd, args: argv} = comandoTsx(script, args);
 	return new Promise((resolver) => {
-		const hijo = spawn(cmd, [...pre, script, ...args], {cwd: RAIZ, stdio: ['ignore', 'pipe', 'pipe']});
+		const hijo = spawn(cmd, argv, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'pipe']});
 		let cola = '';
 		const guardar = (d: Buffer) => {
 			log.write(d);
@@ -911,7 +912,7 @@ function escribirTexto(ruta: string, texto: string): void {
 	mkdirSync(dirname(ruta), {recursive: true});
 	const tmp = `${ruta}.tmp-${process.pid}`;
 	writeFileSync(tmp, texto);
-	renameSync(tmp, ruta);
+	renombrar(tmp, ruta);
 }
 
 // ───────────────────────────── Tipografía: recortes reales contra las candidatas ─────────────────────────────

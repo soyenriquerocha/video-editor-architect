@@ -3,20 +3,22 @@
 // SPDX-License-Identifier: MIT
 // id: er-2f298797
 /**
- * Hook PreToolUse (matcher Bash) del editor de video / PreToolUse hook for Bash.
- * Only watches playwright-cli (allow-list of verbs and options) so nothing can read cookies or sessions.
- * Recibe por stdin el JSON de la llamada: { tool_name, tool_input: { command }, ... }.
+ * Hook PreToolUse (Bash, PowerShell, Read, Grep y Glob) del editor de video.
+ * PreToolUse hook: watches the keys file and playwright-cli (allow-list of verbs), so nothing can read keys or sessions.
+ * Recibe por stdin el JSON de la llamada: { tool_name, tool_input, ... }.
  *
- * Solo vigila `playwright-cli` (lista blanca de verbos y opciones), para que nadie pueda
- * leer cookies o sesiones, abrir el perfil con sesión, ni cargar configs o variables que lo vuelvan persistente.
- * - Si playwright-cli es el comando que se ejecuta: aplica la lista blanca.
- * - Si lo ejecutaría un intérprete o un subshell (bash -c, python -c, eval, $(…), sudo, xargs…): se bloquea.
- * - Si solo aparece como texto (echo, printf, grep, git, un heredoc que va a un archivo): no decide nada.
- * Si el comando no usa playwright-cli, no decide nada (exit 0 sin salida) y sigue el flujo normal de permisos.
- * Es un filtro de texto: la barrera real es el sandbox (ver .claude/settings.json). En Windows no hay sandbox:
- * ahí este hook es la única barrera para playwright-cli.
+ * 1. Llaves: ver llaves.mjs.
+ * 2. `playwright-cli` (lista blanca de verbos y opciones), para que nadie pueda leer cookies o sesiones, abrir el perfil
+ *    con sesión, ni cargar configs o variables que lo vuelvan persistente.
+ *    - Si playwright-cli es el comando que se ejecuta: aplica la lista blanca.
+ *    - Si lo ejecutaría un intérprete o un subshell (bash -c, python -c, eval, $(…), sudo, xargs…): se bloquea.
+ *    - Si solo aparece como texto (echo, printf, grep, git, un heredoc que va a un archivo): no decide nada.
+ * Si no hay nada que frenar, no decide nada (exit 0 sin salida) y sigue el flujo normal de permisos.
+ * Es un filtro de texto: la barrera real es el sandbox (ver .claude/settings.json). En Windows no hay sandbox y Claude
+ * suele usar PowerShell: ahí este hook es la única barrera.
  */
 import {readFileSync} from 'node:fs';
+import {comoBash, esRutaDeLlaves, revisarLlaves} from './llaves.mjs';
 
 const VERBOS_PERMITIDOS = new Set(['open', 'goto', 'snapshot', 'click', 'type', 'press', 'screenshot', 'close', 'list']);
 const OPCIONES_PROHIBIDAS = /^--?(profile|persistent|config|user-data-dir|extension|cdp|cdp-endpoint|storage-state|isolated)(=|$)/i;
@@ -26,20 +28,15 @@ const VARIABLE_PERMITIDA = /^PLAYWRIGHT_MCP_PROXY_SERVER=/;
 const INTERPRETES = new Set([
 	'sh', 'bash', 'zsh', 'fish', 'dash', 'eval', 'exec', 'xargs', 'sudo', 'env', 'nohup', 'time', 'command', 'nice',
 	'python', 'python3', 'node', 'deno', 'bun', 'perl', 'ruby', 'osascript', 'script', 'watch', 'parallel', 'tsx', 'npx',
+	'powershell', 'pwsh', 'cmd', 'start-process', 'saps', 'start', 'invoke-command', 'icm',
 ]);
 
-function negar(motivo) {
-	process.stdout.write(
-		JSON.stringify({
-			hookSpecificOutput: {
-				hookEventName: 'PreToolUse',
-				permissionDecision: 'deny',
-				permissionDecisionReason: `Bloqueado por el hook del editor: ${motivo}.`,
-			},
-		}),
-	);
+function decidir(permissionDecision, permissionDecisionReason) {
+	process.stdout.write(JSON.stringify({hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason}}));
 	process.exit(0);
 }
+
+const negar = (motivo) => decidir('deny', `Bloqueado por el hook del editor: ${motivo}.`);
 
 /** Tokenizador sencillo estilo shell (comillas simples y dobles, escapes). */
 export function tokenizar(segmento) {
@@ -165,7 +162,7 @@ export function revisar(comandoOriginal) {
 		}
 		let cmd = tokens[k] ?? '';
 		let idx = k;
-		const base = (t) => t.split('/').pop() ?? '';
+		const base = (t) => (t.split('/').pop() ?? '').toLowerCase();
 		if (base(cmd) === 'npx') {
 			idx = k + 1;
 			while (idx < tokens.length && /^(-y|--yes|--no-install|-q|--quiet)$/.test(tokens[idx])) idx++;
@@ -205,6 +202,30 @@ export function revisar(comandoOriginal) {
 	return null;
 }
 
+/** Revisa una llamada completa, de cualquier herramienta que escucha el hook. Devuelve el motivo de bloqueo o null. */
+export function revisarEntrada(entrada) {
+	const datos = entrada?.tool_input ?? {};
+	switch (entrada?.tool_name) {
+		case 'Bash':
+			return revisarLlaves(datos.command) ?? revisar(datos.command);
+		case 'PowerShell': {
+			if (typeof datos.command !== 'string') return null;
+			const comando = comoBash(datos.command);
+			const variable = /playwright-cli/.test(comando) ? /\$\{?env:(PLAYWRIGHT_(?:MCP|CLI)_\w*)/i.exec(comando)?.[1] : null;
+			if (variable && variable.toUpperCase() !== 'PLAYWRIGHT_MCP_PROXY_SERVER') return `la variable ${variable} no se permite con playwright-cli`;
+			return revisarLlaves(datos.command, {powershell: true}) ?? revisar(comando);
+		}
+		case 'Read':
+		case 'Grep':
+		case 'Glob': {
+			const rutas = [datos.file_path, datos.path, datos.glob, entrada.tool_name === 'Glob' ? datos.pattern : null];
+			return rutas.some((r) => typeof r === 'string' && esRutaDeLlaves(r)) ? 'el archivo de llaves no es para Claude; npx tsx herramientas/doctor.ts dice si hay una' : null;
+		}
+		default:
+			return null;
+	}
+}
+
 function principal() {
 	let entrada;
 	try {
@@ -212,12 +233,14 @@ function principal() {
 	} catch {
 		process.exit(0);
 	}
-	if (entrada?.tool_name !== 'Bash') process.exit(0);
-	const motivo = revisar(entrada?.tool_input?.command);
+	const motivo = revisarEntrada(entrada);
 	if (motivo) negar(motivo);
+	// Con Bash esto ya lo pregunta settings.json → permissions.ask; con PowerShell lo pregunta el hook.
+	if (entrada?.tool_name === 'PowerShell' && /--si-gasto/.test(entrada?.tool_input?.command ?? '')) decidir('ask', 'Este comando gasta dinero o créditos: necesita tu sí.');
 	process.exit(0);
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
+// En Windows la ruta trae `\`: con split('/') esto nunca se cumplía y el hook no revisaba nada.
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split(/[\\/]/).pop())) {
 	principal();
 }

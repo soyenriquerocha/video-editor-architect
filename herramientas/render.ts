@@ -25,9 +25,9 @@
  */
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join, relative, resolve, sep} from 'node:path';
+import {join, relative} from 'node:path';
 import {parseArgs} from 'node:util';
 import type {bundle as funcionBundle} from '@remotion/bundler';
 import type {openBrowser as funcionOpenBrowser, renderMedia as funcionRenderMedia, selectComposition as funcionSelect} from '@remotion/renderer';
@@ -37,6 +37,8 @@ import {sondear, type Sondeo} from './lib/ffprobe.ts';
 import {DIR_PROYECTOS, RAIZ, dirProyecto, etapaVigente, hashearArchivo, registrarEtapa, rutaSalidaSegura, validarSlug, type ArchivoHash} from './lib/manifest.ts';
 import {actualizarReporte, crearCheck, fraseConteo, type Check} from './lib/reporte.ts';
 import {rutaEnPublic, validarEdicion} from './validar.ts';
+import {borrarBundle, borrarTemporal, enlazarPublico} from './lib/bundle.ts';
+import {renombrar} from './lib/renombrar.ts';
 
 export const FPS = 30;
 const USO = 'npx tsx herramientas/render.ts <slug> [--version N] [--borrador | --4k] [--forzar]';
@@ -382,7 +384,7 @@ function falloRemotion(que: string, error: unknown, slug: string): FalloEditor {
 	if (error instanceof FalloEditor) return error;
 	const texto = error instanceof Error ? `${error.message}` : String(error);
 	const primera = texto.split('\n')[0].slice(0, 200);
-	const sandbox = /bootstrap_check_in|Failed to launch|Mach|sandbox|Operation not permitted|EPERM/i.test(texto);
+	const sandbox = process.platform !== 'win32' && /bootstrap_check_in|Failed to launch|Mach|sandbox|Operation not permitted|EPERM/i.test(texto);
 	return fallo(
 		que,
 		`Remotion falló (${primera})`,
@@ -394,17 +396,28 @@ function falloRemotion(que: string, error: unknown, slug: string): FalloEditor {
 	);
 }
 
-/** Borra la carpeta temporal del bundle sin tocar jamás lo que enlaza su public/ (tus proyectos). */
-function borrarBundle(dir: string): void {
-	const real = resolve(dir);
-	if (!real.startsWith(resolve(tmpdir()) + sep) || !real.includes('remotion-webpack-bundle-')) return;
-	const publico = join(real, 'public');
+/**
+ * Bundle de Remotion con `public/` enlazado (tus proyectos no se copian). En Windows Remotion ignora symlinkPublicDir y
+ * recrea los accesos como symlinks, que piden administrador o modo de desarrollador: ahí el bundle sale con public/
+ * vacío y los accesos se ponen después como junctions, que cualquier usuario puede crear.
+ */
+async function armarBundle(motor: Motor): Promise<string> {
+	const comun = {entryPoint: join(RAIZ, 'src', 'index.ts'), rootDir: RAIZ, enableCaching: true, onProgress: () => {}};
+	const publico = join(RAIZ, 'public');
+	if (process.platform !== 'win32') return motor.bundle({...comun, publicDir: publico, symlinkPublicDir: true});
+	const vacio = mkdtempSync(join(tmpdir(), 'vea-public-'));
 	try {
-		if (lstatSync(publico).isSymbolicLink()) unlinkSync(publico);
-	} catch {
-		// sin public/: nada que desenlazar
+		const url = await motor.bundle({...comun, publicDir: vacio});
+		try {
+			enlazarPublico(publico, join(url, 'public'));
+		} catch (error) {
+			borrarBundle(url);
+			throw error;
+		}
+		return url;
+	} finally {
+		borrarTemporal(vacio);
 	}
-	rmSync(real, {recursive: true, force: true});
 }
 
 // ───────────────────────── render ─────────────────────────
@@ -529,7 +542,7 @@ export async function renderizar(op: OpcionesRender): Promise<ResultadoRender> {
 		avisar(`Render ${borrador ? 'borrador' : cuatroK ? 'final 4K (2160×3840)' : 'final'} de ${slug} v${version} (${cuadros} cuadros)…`);
 		serveUrl = await cronometrar('bundle', async () => {
 			try {
-				return await motor.bundle({entryPoint: join(RAIZ, 'src', 'index.ts'), rootDir: RAIZ, publicDir: join(RAIZ, 'public'), symlinkPublicDir: true, enableCaching: true, onProgress: () => {}});
+				return await armarBundle(motor);
 			} catch (error) {
 				throw falloRemotion(`armar el bundle de ${slug}`, error, slug);
 			}
@@ -607,7 +620,7 @@ export async function renderizar(op: OpcionesRender): Promise<ResultadoRender> {
 			const verif = await cronometrar('verificacion', async () => verificarVideo(await sondear(rutaVideo), {ancho: RENDER.borrador.ancho, alto: RENDER.borrador.alto, cuadros}, `ffprobe de salida/${nombreSalida}`));
 			if (verif.problemas.length > 0) throw fallo(`verificar el borrador de ${slug} v${version}`, verif.problemas.join('; '), `revisa ${relative(RAIZ, rutaVideo)} y avísame`, 1, verif.datos);
 			mkdirSync(join(dir, 'salida'), {recursive: true});
-			renameSync(rutaVideo, destino);
+			renombrar(rutaVideo, destino);
 		} else {
 			// 5–7. loudnorm en 2 pasadas, mux y medición; un reintento con TP más bajo si el pico se pasa.
 			const muestras = cuadros * (RENDER.audio.muestreo / FPS);
@@ -632,7 +645,7 @@ export async function renderizar(op: OpcionesRender): Promise<ResultadoRender> {
 			const verif = await cronometrar('verificacion', async () => verificarVideo(await sondear(rutaFinal), cuatroK ? {ancho: RENDER.cuatroK.ancho, alto: RENDER.cuatroK.alto, cuadros} : {ancho: 1440, alto: 2560, cuadros}, `ffprobe de salida/${nombreSalida}`));
 			if (verif.problemas.length > 0) throw fallo(`verificar el final de ${slug} v${version}`, verif.problemas.join('; '), `revisa ${relative(RAIZ, rutaFinal)} y avísame`, 1, verif.datos);
 			mkdirSync(join(dir, 'salida'), {recursive: true});
-			renameSync(rutaFinal, destino);
+			renombrar(rutaFinal, destino);
 		}
 	} catch (error) {
 		if (!fallidaRegistrada) registrarEtapa(slug, etapa, {estado: 'fallida', entradas, parametros, extra: {tiempos_s: tiempos, intentos}}, proyectos);
@@ -640,7 +653,7 @@ export async function renderizar(op: OpcionesRender): Promise<ResultadoRender> {
 	} finally {
 		if (serveUrl) borrarBundle(serveUrl);
 	}
-	rmSync(trabajo, {recursive: true, force: true});
+	borrarTemporal(trabajo);
 
 	// Registro: manifest + reporte
 	const total = r2((performance.now() - t0) / 1000);

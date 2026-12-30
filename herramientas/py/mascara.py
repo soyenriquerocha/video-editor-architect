@@ -56,7 +56,7 @@ def main() -> None:
 	try:
 		segmentador = vision.ImageSegmenter.create_from_options(
 			vision.ImageSegmenterOptions(
-				base_options=BaseOptions(model_asset_path=str(asegurar_modelo(*MODELOS['segmentador']))),
+				base_options=BaseOptions(model_asset_buffer=asegurar_modelo(*MODELOS['segmentador']).read_bytes()),
 				running_mode=vision.RunningMode.IMAGE,
 				output_confidence_masks=True,
 				output_category_mask=False,

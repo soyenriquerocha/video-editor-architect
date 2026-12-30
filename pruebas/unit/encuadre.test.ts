@@ -341,7 +341,7 @@ describe('encuadre.json y base.ts', () => {
 		const tramos = [{inicio: 300, fin: 390}];
 		const con = construirFiltro(tramos, {video: 0, audio: 1}, {x: 180, y: 640, w: 1800, h: 3200});
 		expect(con).toContain('[0:0]crop=1800:3200:180:640,fps=30:start_time=0,split=1[vs0]');
-		expect(con).toContain('[vc]scale=1440:2560:force_original_aspect_ratio=increase:flags=lanczos,crop=1440:2560');
+		expect(con).toContain('[vc]scale=1440:2560:force_original_aspect_ratio=increase:flags=lanczos:out_range=tv,crop=1440:2560');
 		// Sin encuadre queda igual que siempre.
 		expect(construirFiltro(tramos, {video: 0, audio: 1})).toBe(construirFiltro(tramos, {video: 0, audio: 1}, null));
 		expect(construirFiltro(tramos, {video: 0, audio: 1})).toContain('[0:0]fps=30:start_time=0,split=1[vs0]');
@@ -352,7 +352,7 @@ describe('encuadre.json y base.ts', () => {
 		const recorte = {x: 180, y: 640, w: 1800, h: 3200};
 		const normal = construirFiltro(tramos, {video: 0, audio: 1}, recorte, 1.14);
 		const cuatroK = construirFiltro(tramos, {video: 0, audio: 1}, recorte, 1.14, LIENZO_4K);
-		expect(cuatroK).toContain('scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840');
+		expect(cuatroK).toContain('scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos:out_range=tv,crop=2160:3840');
 		expect(cuatroK.replaceAll('2160:3840', '1440:2560')).toBe(normal);
 		const sondeo = {video: {ancho: 2160, alto: 3840, rotacion: 0, rFrameRate: '30/1', codec: 'h264', pixFmt: 'yuv420p', cuadros: 90, duracion: 3}, audio: {duracion: 3}, duracion: 3} as unknown as Parameters<typeof verificarBase>[0];
 		expect(verificarBase(sondeo, 90, LIENZO_4K).problemas.filter((p) => p.includes('mide'))).toEqual([]);

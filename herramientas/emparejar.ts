@@ -24,12 +24,13 @@
 import {execFile} from 'node:child_process';
 import {existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {join, resolve, sep} from 'node:path';
+import {basename, join, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {expandirRuta, leerCreador, requerirHandle} from './lib/creador.ts';
 import {correr, esPrincipal, fallo} from './lib/fallo';
-import {rutaModeloWhisper} from './lib/plataforma';
+import {modeloParaWhisper, rutaModeloWhisper} from './lib/plataforma';
+import {ubicarHerramientas} from './transcribir.ts';
 
 const ejecutarArchivo = promisify(execFile);
 
@@ -276,11 +277,11 @@ export function decidir(
 // ───────────────────────── E/S ─────────────────────────
 
 function corta(ruta: string): string {
-	return ruta.startsWith(HOME + '/') ? '~' + ruta.slice(HOME.length) : ruta;
+	return ruta.startsWith(HOME + sep) ? '~' + ruta.slice(HOME.length) : ruta;
 }
 
 function nombreCrudo(ruta: string): string {
-	return ruta.split('/').pop()!.replace(/\.mov$/i, '');
+	return basename(ruta).replace(/\.mov$/i, '');
 }
 
 function redondear(x: number | null, decimales: number): number | null {
@@ -355,7 +356,10 @@ async function textoInicio(fuente: string, base: string, rehacer: boolean): Prom
 		'-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le',
 		wav,
 	]);
-	await ejecutarArchivo('whisper-cli', ['-m', MODELO_WHISPER, '-f', wav, ...ARGS_WHISPER, '-of', join(SALIDA_AUDIO, base)], {
+	const h = ubicarHerramientas();
+	const m = modeloParaWhisper(h.modelo);
+	await ejecutarArchivo(h.whisperCli, ['-m', m.arg, '-f', wav, ...ARGS_WHISPER, '-of', join(SALIDA_AUDIO, base)], {
+		cwd: m.cwd,
 		maxBuffer: 64 * 1024 * 1024,
 	});
 	const texto = readFileSync(txt, 'utf8');

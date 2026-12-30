@@ -14,19 +14,28 @@
 import {appendFileSync, mkdirSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {verRecienInstalado} from './entorno-windows.ts';
 import {t} from './i18n.ts';
 
 export type CodigoFallo = 1 | 2 | 3;
 
+/** El siguiente paso, escrito para este sistema: Homebrew solo existe en Mac. */
+export function pasoPara(paso: string, plataforma: string = process.platform): string {
+	return plataforma === 'win32' ? paso.replace(/brew install ffmpeg/g, 'winget install Gyan.FFmpeg') : paso;
+}
+
 export class FalloEditor extends Error {
+	public readonly siguientePaso: string;
+
 	constructor(
 		public readonly que: string,
 		public readonly porque: string,
-		public readonly siguientePaso: string,
+		paso: string,
 		public readonly codigo: CodigoFallo,
 		public readonly detalle?: unknown,
 	) {
-		super(t('fallo.mensaje', {que, porque, paso: siguientePaso}));
+		super(t('fallo.mensaje', {que, porque, paso: pasoPara(paso)}));
+		this.siguientePaso = pasoPara(paso);
 		this.name = 'FalloEditor';
 	}
 }
@@ -64,6 +73,7 @@ export function registrarDetalle(error: unknown, rutaLog = RUTA_LOG): void {
  */
 export async function correr(main: () => Promise<void> | void): Promise<void> {
 	try {
+		verRecienInstalado();
 		await main();
 	} catch (error) {
 		registrarDetalle(error);

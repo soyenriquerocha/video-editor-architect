@@ -1,0 +1,155 @@
+# Temporal: vive solo en la rama prueba-windows. No usa llaves ni publica nada.
+name: Prueba en Windows
+on:
+  push:
+    branches: [prueba-windows]
+permissions:
+  contents: read
+concurrency:
+  group: prueba-windows
+  cancel-in-progress: true
+env:
+  ARREGLO: arreglos-windows
+jobs:
+  muestra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null && pip install -q piper-tts
+      - name: voz sintetica y pintura de dominio publico
+        run: |
+          mkdir -p "$RUNNER_TEMP/v" && cd "$RUNNER_TEMP/v"
+          B=https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx
+          curl -fsSL --retry 4 -o voz.onnx "$B" && curl -fsSL --retry 4 -o voz.onnx.json "$B.json"
+          curl -fsSL --retry 4 -A 'muestra-ci/1.0' -o mona.jpg 'https://commons.wikimedia.org/wiki/Special:FilePath/Mona_Lisa,_by_Leonardo_da_Vinci,_from_C2RMF_retouched.jpg?width=1280'
+          i=0; for t in '¿Sabías que puedes ordenar tu día en unos minutos?' 'Primero, escribe tus tareas en una hoja.' 'Luego, elige la más importante y hazla antes de abrir el correo.' 'Después, apaga las notificaciones durante la mañana.' 'Pruébalo y cuéntame cómo te fue.'; do i=$((i+1)); echo "$t" | piper -m voz.onnx -f "p$i.wav"; done
+          ffmpeg -nostdin -y -v error -i p1.wav -i p2.wav -i p3.wav -i p4.wav -i p5.wav -filter_complex "[0]apad=pad_dur=1.6[a];[1]apad=pad_dur=1.4[b];[2]apad=pad_dur=1.7[c];[3]apad=pad_dur=1.3[d];[a][b][c][d][4]concat=n=5:v=0:a=1" voz.wav
+          bash "$GITHUB_WORKSPACE/pruebas/windows/hacer-muestra.sh" mona.jpg voz.wav "$GITHUB_WORKSPACE/muestra"
+      - uses: actions/upload-artifact@v4
+        with: {name: muestra, path: muestra, retention-days: 1}
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: arreglos-windows}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci --no-audit --no-fund
+      - name: fuentes, identicas byte por byte en Mac
+        run: npx tsx herramientas/instalar.ts --solo uv,venv,fuentes --si
+      - uses: actions/upload-artifact@v4
+        with: {name: fuentes-mac, path: 'biblioteca/fuentes/**/*.ttf', retention-days: 1}
+      - run: brew install ffmpeg >/dev/null 2>&1; npx tsc --noEmit && npx vitest run 2>&1 | grep -vE '^ *✓' | tail -60; exit ${PIPESTATUS[0]}
+        shell: bash
+  persona:
+    name: persona (${{ matrix.cual }})
+    needs: muestra
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cual: antes, rev: main}
+          - {cual: despues, rev: arreglos-windows}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults: {run: {shell: powershell}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - uses: actions/download-artifact@v4
+        with: {name: muestra, path: muestra}
+      - name: preparar la computadora
+        run: |
+          New-Item -ItemType Directory -Force C:\Prueba\paquetes | Out-Null
+          Copy-Item muestra\muestra-rango-completo.mov C:\Prueba\muestra.mov
+          Copy-Item pruebas\windows\persona.ps1,pruebas\windows\enlaces.mjs C:\Prueba
+          foreach ($p in 'Gyan.FFmpeg','astral-sh.uv','yt-dlp.yt-dlp') { winget install --id $p -e --source winget --accept-source-agreements --accept-package-agreements | Out-Null }
+          foreach ($b in "$env:LOCALAPPDATA\Microsoft\WinGet","$env:ProgramFiles\WinGet") { Get-ChildItem "$b\Packages" -ErrorAction SilentlyContinue | Copy-Item -Recurse -Destination C:\Prueba\paquetes }
+          Get-ChildItem C:\Prueba\paquetes | Select-Object -ExpandProperty Name
+          curl.exe -fsSL -o C:\Prueba\whisper-bin-x64.zip https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 0
+          icacls C:\Prueba /grant "*S-1-5-32-545:(OI)(CI)M" | Out-Null
+      - name: todo el camino como la persona
+        run: |
+          $nombre = "Jos$([char]0xE9) Pe$([char]0xF1)a"
+          $pw = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'aA1!') -AsPlainText -Force
+          New-LocalUser -Name $nombre -Password $pw | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member $nombre -ErrorAction SilentlyContinue
+          $c = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$nombre", $pw)
+          $node = Split-Path (Get-Command node).Source
+          $h = Start-Process powershell -Credential $c -LoadUserProfile -PassThru -WorkingDirectory C:\Prueba -RedirectStandardOutput C:\Prueba\log.txt -RedirectStandardError C:\Prueba\err.txt -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File C:\Prueba\persona.ps1 -Node `"$node`" -Rev ${{ matrix.rev }}"
+          $h.WaitForExit(80*60*1000) | Out-Null
+          Get-Content -Encoding UTF8 C:\Prueba\log.txt
+          "---- err"; Get-Content -Encoding UTF8 C:\Prueba\err.txt | Select-Object -Last 60
+          if ('${{ matrix.cual }}' -eq 'despues' -and -not (Select-String -Quiet -Path C:\Prueba\log.txt -Pattern 'VIDEO FINAL: SI')) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'persona-${{ matrix.cual }}', path: 'C:\Prueba\ev', retention-days: 2}
+  administrador:
+    needs: muestra
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults: {run: {shell: powershell}}
+    env:
+      P: 'C:\Prueba\video-editor-architect'
+      S: 2026-12-29-prueba
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - uses: actions/download-artifact@v4
+        with: {name: muestra, path: art/muestra}
+      - name: 00 equipo
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture | Format-List
+          "NUCLEOS: $env:NUMBER_OF_PROCESSORS  RAM GB: " + [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1)
+          node -v; npm -v; winget --version; (Get-Command ffmpeg,uv,whisper-cli -ErrorAction SilentlyContinue).Source
+      - name: 01 clonar y npm ci
+        run: |
+          New-Item -ItemType Directory -Force C:\Prueba | Out-Null; Set-Location C:\Prueba
+          git clone -q --branch $env:ARREGLO https://github.com/soyenriquerocha/video-editor-architect.git
+          Set-Location $env:P; npm ci --no-audit --no-fund
+      - {name: 02 guardia de llaves, run: 'node pruebas\windows\guardia-real.mjs ($env:P -replace "\\","/")'}
+      - {name: 03 plan, working-directory: 'C:\Prueba\video-editor-architect', run: npm run instalar}
+      - {name: 04 instalar tal como dice la guia, working-directory: 'C:\Prueba\video-editor-architect', run: npm run instalar -- --si}
+      - {name: 05 doctor en la misma sesion, working-directory: 'C:\Prueba\video-editor-architect', run: npx tsx herramientas/doctor.ts}
+      - name: 06 las letras son las de la Mac
+        run: '& "$env:P\.venv\Scripts\python.exe" pruebas\windows\comparar-fuentes.py pruebas\windows\fuentes-mac "$env:P\biblioteca\fuentes"'
+      - {name: 10 texto, working-directory: 'C:\Prueba\video-editor-architect', run: 'npx tsx herramientas/editar.ts "$env:GITHUB_WORKSPACE\art\muestra\muestra.mov" --slug $env:S; $e=$LASTEXITCODE; Get-Content -Encoding UTF8 proyectos\$env:S\texto-propuesto.md; exit $e'}
+      - {name: 11 direccion, working-directory: 'C:\Prueba\video-editor-architect', run: npx tsx herramientas/editar.ts --slug $env:S --aprobar-texto}
+      - {name: 12 borrador, working-directory: 'C:\Prueba\video-editor-architect', run: npx tsx herramientas/editar.ts --slug $env:S --borrador}
+      - {name: 13 final, working-directory: 'C:\Prueba\video-editor-architect', run: npx tsx herramientas/editar.ts --slug $env:S --final}
+      - {name: 14 muchos cortes, working-directory: 'C:\Prueba\video-editor-architect', run: 'node "$env:GITHUB_WORKSPACE\pruebas\windows\muchos-cortes.mjs" $env:S'}
+      - name: 90 evidencia
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force ev | Out-Null; $p = "$env:P\proyectos\$env:S"
+          Copy-Item "$p\salida\*","$p\*.json","$p\*.md" ev -ErrorAction SilentlyContinue; Copy-Item -Recurse "$p\qa" ev\qa -ErrorAction SilentlyContinue; Get-ChildItem ev
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: administrador, path: ev, retention-days: 2}
+  unidad:
+    name: unidad (${{ matrix.rev }})
+    strategy:
+      fail-fast: false
+      matrix: {rev: [main, arreglos-windows]}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: {run: {shell: powershell}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: '${{ matrix.rev }}'}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci --no-audit --no-fund
+      - run: winget install --id Gyan.FFmpeg -e --source winget --accept-source-agreements --accept-package-agreements | Out-Null; (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages","$env:ProgramFiles\WinGet\Packages" -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1).DirectoryName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: npx tsc --noEmit
+      - name: vitest
+        continue-on-error: true
+        run: npx vitest run --reporter=json --outputFile=r.json | Out-Null; node -e "const r=JSON.parse(require('fs').readFileSync('r.json'));console.log('PASAN',r.numPassedTests,'FALLAN',r.numFailedTests,'OMITIDAS',r.numPendingTests);for(const f of r.testResults)for(const a of f.assertionResults)if(a.status==='failed')console.log('FALLA',f.name.split(/[\\\\/]/).pop(),'|',a.fullName,'|',(a.failureMessages[0]||'').split('\n')[0].slice(0,160))"

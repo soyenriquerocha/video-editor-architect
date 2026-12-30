@@ -152,11 +152,15 @@ Con `/ajustar "<qué cambiar>"` sale una versión nueva (la anterior queda de so
 | | macOS | Windows |
 |---|---|---|
 | Guía de instalación | [docs/instalar-macos.es.md](docs/instalar-macos.es.md) | [docs/instalar-windows.es.md](docs/instalar-windows.es.md) |
+| Equipo | macOS 15 o más nuevo | Windows 10 u 11 de 64 bits (x64); **no sirve en ARM** (Snapdragon) |
 | Node.js | 24 o más nuevo | 24 o más nuevo |
 | También | ffmpeg, whisper.cpp, Python con uv, Chrome | ffmpeg, whisper.cpp, Python con uv, Chrome |
-| Claude Code | sí | sí |
+| Claude Code | 2.1.139 o más nuevo | 2.1.139 o más nuevo |
 | Cara y OCR | Apple Vision | Python (RapidOCR + MediaPipe en el `.venv` de uv) |
 | Sandbox de Claude Code | sí | no en Windows nativo (sí en WSL2) |
+| Velocidad | usa la GPU | más lento: todo corre en el procesador |
+
+**Qué probamos en Windows (29 de diciembre de 2026).** En una computadora de prueba con Windows Server 2025 (4 núcleos, 16 GB, sin tarjeta gráfica), el instalador terminó y salieron dos videos completos: una toma de 25 segundos tardó 9 minutos y una de 11 segundos, 5 minutos. **Todavía no lo hemos probado en la PC de una persona** ni con videos largos: empieza con uno de menos de un minuto.
 
 En Windows nativo las reglas del repo siguen valiendo, pero no hay sandbox que las haga cumplir. Si tus modelos de whisper viven en otra carpeta, las guías explican `EDITOR_WHISPER_MODELO`, `EDITOR_VAD_MODELO`, `EDITOR_VAD_CLI` y `EDITOR_MODELOS`.
 
@@ -221,7 +225,7 @@ No. `/empezar` te guía y te explica cada paso. Lo técnico que haces es instala
 La transcripción (whisper.cpp) y el render (Remotion) corren en tu compu. Lo que Claude lee para dirigir, como el texto y las hojas de contacto, pasa por tu sesión de Claude Code.
 
 **¿Funciona en Windows?**
-Sí. La cara y el OCR corren con Python en lugar de Apple Vision, y en Windows nativo no hay sandbox (en WSL2 sí). La [guía de Windows](docs/instalar-windows.es.md) explica las diferencias.
+Sí, en Windows 10 u 11 de 64 bits, y más lento que en Mac. Lo probamos en un Windows de prueba, todavía no en la PC de una persona, así que empieza con un video de menos de un minuto. No sirve en PC con procesador ARM (Snapdragon). La cara y el OCR corren con Python en lugar de Apple Vision, y en Windows nativo no hay sandbox (en WSL2 sí). La [guía de Windows](docs/instalar-windows.es.md) explica las diferencias.
 
 **¿Puedo tener más de un estilo?**
 Sí. Cada uno vive en su carpeta y se registra en `estilos.json`. Al editar, Claude te pregunta cuál usar si no lo nombras.

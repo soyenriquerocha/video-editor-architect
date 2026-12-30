@@ -154,11 +154,15 @@ Remotion renders at 1440×2560 (and 4K if your raw footage is 4K) at −14 LUFS 
 | | macOS | Windows |
 |---|---|---|
 | Install guide | [docs/install-macos.md](docs/install-macos.md) | [docs/install-windows.md](docs/install-windows.md) |
+| Computer | macOS 15 or newer | 64-bit Windows 10 or 11 (x64); **does not work on ARM** (Snapdragon) |
 | Node.js | 24 or newer | 24 or newer |
 | Also needed | ffmpeg, whisper.cpp, Python with uv, Chrome | ffmpeg, whisper.cpp, Python with uv, Chrome |
-| Claude Code | yes | yes |
+| Claude Code | 2.1.139 or newer | 2.1.139 or newer |
 | Face tracking and OCR | Apple Vision | Python (RapidOCR + MediaPipe in the uv `.venv`) |
 | Claude Code sandbox | yes | no on native Windows (yes on WSL2) |
+| Speed | uses the GPU | slower: everything runs on the processor |
+
+**What we tested on Windows (December 29, 2026).** On a test machine with Windows Server 2025 (4 cores, 16 GB, no graphics card), the installer finished and two full videos came out: a 25-second take took 9 minutes and an 11-second one took 5. **We have not tested it on a person's own PC yet**, nor with long videos: start with one under a minute.
 
 On native Windows the repo's rules still apply, but there is no sandbox enforcing them. If your whisper models live in another folder, the guides explain `EDITOR_WHISPER_MODELO`, `EDITOR_VAD_MODELO`, `EDITOR_VAD_CLI` and `EDITOR_MODELOS`.
 
@@ -225,7 +229,7 @@ No. `/empezar` guides you and explains each step. The technical part is installi
 Transcription (whisper.cpp) and rendering (Remotion) run on your machine. What Claude reads to direct the edit, like the transcript and the contact sheets, goes through your Claude Code session.
 
 **Does it work on Windows?**
-Yes. Face tracking and OCR run with Python instead of Apple Vision, and native Windows has no sandbox (WSL2 does). The [Windows guide](docs/install-windows.md) covers the differences.
+Yes, on 64-bit Windows 10 or 11, and slower than on a Mac. We tested it on a Windows test machine, not yet on a person's own PC, so start with a video under a minute. It does not work on ARM PCs (Snapdragon). Face tracking and OCR run with Python instead of Apple Vision, and native Windows has no sandbox (WSL2 does). The [Windows guide](docs/install-windows.md) covers the differences.
 
 **Can I have more than one style?**
 Yes. Each one lives in its own folder and is registered in `estilos.json`. When editing, Claude asks which one to use if you don't name it.

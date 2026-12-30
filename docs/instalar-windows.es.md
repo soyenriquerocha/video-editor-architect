@@ -2,11 +2,14 @@
 
 [English](install-windows.md) · [macOS](instalar-macos.es.md)
 
-Revisado el 2026-10-11. Fuentes en [fuentes-investigacion.md](fuentes-investigacion.md). Los comandos son para **PowerShell**. Abre una terminal **nueva** después de cada instalación para que se actualice el PATH.
+Revisado el 2026-12-29. Fuentes en [fuentes-investigacion.md](fuentes-investigacion.md). Los comandos son para **PowerShell**. Abre una terminal **nueva** después de cada instalación para que se actualice el PATH.
 
 ## Antes de empezar
 
-- **Windows 10 1809+ o Windows 11, x64.** Remotion solo renderiza en Windows x64; Windows en ARM no tiene soporte de Remotion.
+**Qué probamos en Windows (29 de diciembre de 2026).** En una computadora de prueba con Windows Server 2025 (4 núcleos, 16 GB, sin tarjeta gráfica), el instalador terminó y salieron dos videos completos: una toma de 25 segundos tardó 9 minutos y una de 11 segundos, 5 minutos. **Todavía no lo hemos probado en la PC de una persona** ni con videos largos: empieza con uno de menos de un minuto.
+
+- **Windows 10 1809+ o Windows 11, x64.** Remotion solo renderiza en Windows x64; las PC con procesador ARM (Snapdragon) no sirven, porque Remotion no las soporta.
+- **Claude Code 2.1.139 o más nuevo** (`claude update`): con una versión anterior no corre el hook que cuida tus llaves.
 - Unos 5 GB libres para los modelos de voz, más el espacio de tus videos.
 - `winget` ya viene en Windows (Instalador de aplicaciones). Chocolatey y Scoop también sirven; abajo van los IDs de winget.
 

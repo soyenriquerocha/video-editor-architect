@@ -1,0 +1,4 @@
+# Windows cambia los saltos de línea al clonar: estos archivos tienen que quedar igual byte por byte.
+# Windows rewrites line endings on clone: these files must stay byte for byte the same.
+**/OFL.txt -text
+*.sh text eol=lf

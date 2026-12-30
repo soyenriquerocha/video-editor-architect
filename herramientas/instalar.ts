@@ -725,7 +725,7 @@ async function ejecutarPlan(pasos: Paso[], listosIniciales: IdComponente[], ctx:
 				console.log(`   ✔ verificado: ${v.detalle}`);
 				resultados.push({paso: p, estado: 'listo'});
 			} else {
-				const motivo = ctx.s === 'windows' ? `${v.detalle} (si se acaba de instalar, abre una terminal nueva: el PATH se actualiza ahí)` : v.detalle;
+				const motivo = ctx.s === 'windows' ? `${v.detalle} (si se acaba de instalar, vuelve a correr el instalador; si sigue igual, hazlo en una terminal nueva)` : v.detalle;
 				console.log(`   ✖ terminó, pero la comprobación no pasa: ${motivo}`);
 				resultados.push({paso: p, estado: 'fallo', motivo, codigo: 3});
 			}

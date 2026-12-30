@@ -66,6 +66,9 @@ describe('hook: llaves con PowerShell', () => {
 		'iex "gc x"',
 		'powershell -NoProfile -enc AAAA',
 		'node -e "console.log(process.env)"',
+		'cmd /c echo %GEMINI_API_KEY%',
+		'Copy-Item ~/.config copia -Recurse',
+		'Get-ChildItem .env | gc',
 	])('frena: %s', (c) => expect(ps(c)).not.toBeNull());
 
 	it.each([
@@ -84,11 +87,12 @@ describe('hook: llaves con PowerShell', () => {
 		'winget install --id Gyan.FFmpeg -e',
 		'Copy-Item "$env:USERPROFILE\\Downloads\\toma.mov" entrada\\',
 		'Get-Content .env.remotion',
+		'New-Item -ItemType Directory "$HOME\\.config\\claude-editor"',
 	])('deja pasar: %s', (c) => expect(ps(c)).toBeNull());
 
 	it('playwright-cli tiene la misma lista blanca', () => {
 		expect(ps('npx playwright-cli -s=x snapshot')).toBeNull();
-		for (const c of ['npx playwright-cli cookie-list', 'npx.cmd playwright-cli cookie-list', '& npx playwright-cli state-save s.json', 'cmd /c "npx playwright-cli cookie-list"', 'Start-Process npx "playwright-cli cookie-list"', '$env:PLAYWRIGHT_CLI_CONFIG="x"; npx playwright-cli open https://a.com']) {
+		for (const c of ['npx playwright-cli cookie-list', 'npx.cmd playwright-cli cookie-list', '& npx playwright-cli state-save s.json', 'cmd /c "npx playwright-cli cookie-list"', 'Start-Process npx "playwright-cli cookie-list"', '$env:PLAYWRIGHT_CLI_CONFIG="x"; npx playwright-cli open https://a.com', '$x = npx playwright-cli cookie-list', 'if ($true) { npx playwright-cli cookie-list }']) {
 			expect(ps(c), c).not.toBeNull();
 		}
 	});
@@ -110,6 +114,17 @@ describe('hook: llaves con Bash y con las herramientas de lectura', () => {
 		'echo $GEMINI_API_KEY',
 		'python3 -c "import os; print(os.environ)"',
 		'cat .env.local',
+		'sudo env',
+		'env -0',
+		'bash -c env',
+		'bash -c "env"',
+		'echo "$(printenv)"',
+		'cp -r ~/.config x',
+		'tar czf x.tgz ~/.config',
+		'grep KEY .env',
+		'grep -e KEY .env',
+		'grep --regexp=KEY .env',
+		'(npx playwright-cli cookie-list)',
 	])('frena: %s', (c) => expect(bash(c)).not.toBeNull());
 
 	it.each([
@@ -127,6 +142,13 @@ describe('hook: llaves con Bash y con las herramientas de lectura', () => {
 		'node -e "console.log(process.env.HOME)"',
 		'find ~/Movies -name "*.mov"',
 		'ls ~ | head',
+		'find ~ -type f -name "*.mov"',
+		'rg "a|export|b" src',
+		'grep -E "(env|set)" x.ts',
+		'git check-ignore .env',
+		'rg "\\.env" docs',
+		'git grep -n "\\.config/claude-editor"',
+		'cp ~/Movies/a.mov entrada/',
 	])('deja pasar: %s', (c) => expect(bash(c)).toBeNull());
 
 	it('Read, Grep y Glob', () => {

@@ -283,7 +283,7 @@ describe.runIf(HAY_FUENTES)('texto-ancho (fontkit sobre el mismo archivo)', () =
 		const error = falloDe(() => abrirFuente(join(RAIZ, 'biblioteca', 'fuentes', 'no-existe.ttf')));
 		expect(error.codigo).toBe(2);
 		expect(error.message).toMatch(FORMATO);
-		expect(error.message).toContain('preparar.sh');
+		expect(error.message).toContain('--solo fuentes --si');
 	});
 });
 

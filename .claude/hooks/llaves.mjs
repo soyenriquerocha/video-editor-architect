@@ -23,7 +23,9 @@ const VERBOS_TRANQUILOS = new Set([
 	'ls', 'dir', 'gci', 'get-childitem', 'test', '[', 'test-path', 'stat', 'mkdir', 'echo', 'printf', 'write-host', 'write-output',
 ]);
 /** Leer lo de adentro de muchos archivos a la vez… */
-const RE_LEE_TODO = /\b(?:grep|egrep|rg|findstr|select-string|sls|get-content|gc|cat|type|xargs|readalltext)\b|-exec\b/i;
+const RE_LEE_TODO = /(?<![-\w])(?:grep|egrep|rg|findstr|select-string|sls|get-content|gc|cat|type|xargs|readalltext)\b|-exec\b/i;
+/** Copiar o empacar la carpeta .config entera también se lleva las llaves. */
+const RE_COPIA_CONFIG = /(?<![-\w])(?:cp|copy|copy-item|cpi|mv|move-item|robocopy|xcopy|rsync|scp|tar|zip|compress-archive)\b[^;|&\n]*\.config\/*(?=$|[\s;|&)])/i;
 const RE_RECURSIVO = /(?:^|\s)(?:-[a-z]*r[a-z]*|--recursive|\/s)(?=\s|$)|\*\*|\b(?:rg|find)\b/i;
 /** …desde tu carpeta de usuario entera (o su .config), no desde una carpeta de adentro. */
 const RE_CASA =
@@ -59,17 +61,36 @@ const RE_NET_ENTORNO = con(String.raw`getenvironmentvariable(?:s\s*\(|\s*\(\s*["
 /** Lo que fija `setx` queda en el registro. */
 const RE_REGISTRO = /\b(?:hkcu|hklm|hkey_\w+)\b[^;|\n]*\benvironment\b/i;
 const RE_CMD_SET = /\bcmd(?:\.exe)?(?:\s+\/{1,2}\w\S*)*\s+\/{1,2}[ck]\s*["']?\s*set\b/i;
-const RE_BASH_ENTORNO = /(?:^|[;&|\n(])\s*(?:printenv\b|(?:env|set|export|export\s+-p|declare\s+-[a-z]*[px][a-z]*|typeset)\s*(?=$|[;&|\n)>]))/i;
+/** `%GEMINI_API_KEY%`, como la escribe cmd. */
+const RE_CMD_LLAVE = con(String.raw`%LLAVE%`, 'i');
+const VUELCA = String.raw`\s*(?:sudo\s+)?(?:printenv\b|(?:env(?:\s+(?:-0|--null))?|set|export|export\s+-p|declare\s+-[a-z]*[px][a-z]*|typeset)\s*(?=$|[;&|\n)>"'${'`'}]))`;
+/** Se busca fuera de las comillas (`grep -E "(env|set)"` es texto)… */
+const RE_BASH_ENTORNO = new RegExp(String.raw`(?:^|[;&|\n(])` + VUELCA, 'i');
+/** …y adentro solo donde sí se ejecuta: `$(env)` y `sh -c "env"`. */
+const RE_BASH_ENTORNO_DENTRO = new RegExp(String.raw`(?:\$\(|\b(?:ba|z|da)?sh\s+(?:-\w+\s+)*-\w*c\s+["']?)` + VUELCA, 'i');
 const RE_BASH_IMPRIME = con(String.raw`(?:^|[;&|\n(])\s*(?:echo|printf|cat)\b[^;&|\n]*\$\{?!?LLAVE`);
 const RE_CODIGO_EN_LINEA = /(?:^|[\s;&|(/])(?:node|python3?|ruby|perl|deno|bun|tsx)\s(?:.*\s)?-{1,2}(?:[a-z]*[ecp]|eval|print)\s/i;
 const RE_CODIGO_ENTORNO = con(String.raw`(?:process\.env|os\.environ)(?!\w|\.[A-Za-z]|\[|\?)|(?:process\.env|environ|getenv|\bENV)\W{1,4}LLAVE`);
+
+const sinTextos = (c) => c.replace(/"[^"]*"|'[^']*'/g, '""');
+
+/** `rg "\.env" docs`: lo que se busca es texto, no una ruta. Con -e o -f no se adivina cuál es el patrón: queda todo. */
+function sinPatron(segmento) {
+	const t = tokenizar(segmento.trim());
+	const desde = t[0] === 'git' && t[1] === 'grep' ? 2 : 1;
+	if (!/^(?:rg|e?grep|git)$/.test((t[0] ?? '').split('/').pop()) || (t[0] === 'git' && desde === 1) || /[$`<]/.test(segmento)) return segmento;
+	if (t.some((x) => /^(?:-\w*[ef]|--regexp|--file)/.test(x))) return segmento;
+	const i = t.findIndex((x, k) => k >= desde && !x.startsWith('-'));
+	return i < 0 ? segmento : t.filter((_, k) => k !== i).join(' ');
+}
 
 /** ¿Imprime las llaves que haya en las variables de entorno? (asignar una no la imprime). */
 function muestraEntorno(c) {
 	return (
 		RE_PS_LLAVE.test(c.replace(RE_PS_ASIGNA, '$1 ')) ||
 		RE_PS_UNIDAD.test(c.replace(RE_PS_UNIDAD_OK, ' ')) ||
-		[RE_NET_ENTORNO, RE_REGISTRO, RE_CMD_SET, RE_BASH_ENTORNO, RE_BASH_IMPRIME, /\/proc\/[^\s/]+\/environ/].some((re) => re.test(c)) ||
+		[RE_NET_ENTORNO, RE_REGISTRO, RE_CMD_SET, RE_CMD_LLAVE, RE_BASH_ENTORNO_DENTRO, RE_BASH_IMPRIME, /\/proc\/[^\s/]+\/environ/].some((re) => re.test(c)) ||
+		RE_BASH_ENTORNO.test(sinTextos(c)) ||
 		(RE_CODIGO_EN_LINEA.test(c) && RE_CODIGO_ENTORNO.test(c))
 	);
 }
@@ -85,11 +106,12 @@ export function revisarLlaves(comandoOriginal, {powershell = false} = {}) {
 	if (lecturas(comando).some((c) => RE_CASA.test(c) && RE_LEE_TODO.test(c) && RE_RECURSIVO.test(c))) {
 		return `buscar dentro de toda tu carpeta de usuario también abre el archivo de llaves (busca en una carpeta concreta): ${AVISO}`;
 	}
-	const conTuberia = /(^|[^|])\|(?!\|)/.test(comando.replace(/"[^"]*"|'[^']*'/g, ''));
+	if (lecturas(comando).some((c) => RE_COPIA_CONFIG.test(c))) return `copiar .config entera también se lleva el archivo de llaves: ${AVISO}`;
+	const conTuberia = /(^|[^|])\|(?!\|)/.test(sinTextos(comando));
 	for (const segmento of dividirSegmentos(comando)) {
-		if (!esRutaDeLlaves(segmento)) continue;
-		// El mensaje de un commit puede nombrar el archivo.
-		if (/^\s*git\s+commit\s+(?:-\w+\s+)*-\w*m\s/.test(segmento) && !/\$\(|`/.test(segmento)) continue;
+		if (!esRutaDeLlaves(sinPatron(segmento))) continue;
+		// Nombrar el archivo en un commit, preguntar si git lo ignora o crear la carpeta no lo lee.
+		if (/^\s*(?:git\s+(?:commit\s+(?:-\w+\s+)*-\w*m|check-ignore)|(?:new-item|ni)\s[^;|]*\bdirectory\b)\s?/i.test(segmento) && !/\$\(|`/.test(segmento)) continue;
 		const verbo = (tokenizar(segmento.trim())[0] ?? '').toLowerCase().split('/').pop();
 		const redirige = lecturas(segmento).some((c) => /[<>]\s*\S*(?:claude-editor|\.env)/i.test(c));
 		if (VERBOS_TRANQUILOS.has(verbo) && !conTuberia && !redirige && !/[({`]/.test(segmento)) continue;

@@ -13,7 +13,7 @@
 #    varLib.instancer --static --remove-overlaps (sin contornos encimados, así el borde no deja rayas
 #    dentro de las letras), --update-name-table (el nombre interno dice el peso real) y
 #    --no-recalc-timestamp (el mismo archivo da el mismo sha256 cada vez).
-# 4. Revisa el sha256 de cada instancia contra el que se midió (src/estilo/fuentes.ts y biblioteca/LICENCIAS.md).
+# 4. En Mac revisa el sha256 de cada instancia contra el que se midió (src/estilo/fuentes.ts y biblioteca/LICENCIAS.md).
 #
 # Los .ttf no se versionan (.gitignore); este script los vuelve a crear idénticos.
 # Si un sha256 no coincide, el script se detiene sin dejar archivos a medias.

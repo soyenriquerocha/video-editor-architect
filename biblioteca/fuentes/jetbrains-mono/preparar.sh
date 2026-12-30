@@ -13,7 +13,7 @@
 #    varLib.instancer --static --remove-overlaps --update-name-table --no-recalc-timestamp
 #    (el mismo archivo da el mismo sha256 cada vez).
 # 4. Revisa el sha256 de cada instancia contra el que se midió (src/estilo/terminal.ts y
-#    biblioteca/licencias/terminal.md).
+#    biblioteca/LICENCIAS.md). Solo en Mac tiene que ser idéntica byte por byte.
 #
 # Los .ttf no se versionan (.gitignore); este script los vuelve a crear idénticos.
 # Si un sha256 no coincide, el script se detiene sin dejar archivos a medias.
@@ -58,7 +58,7 @@ instanciar() { # variable salida sha256 ejes...
 	# Fuera de Mac el mismo fonttools redondea distinto algunos contornos: ahí basta la huella de la original, ya revisada.
 	if [ "$real" != "$esperado" ] && [ "$(uname -s)" = Darwin ]; then
 		fallo "$(basename "$salida") salió con sha256 $real y esperaba $esperado" \
-			"si cambiaste de versión de fonttools, revisa la terminal en un still y actualiza src/estilo/terminal.ts y biblioteca/licencias/terminal.md" 1
+			"si cambiaste de versión de fonttools, revisa la terminal en un still y actualiza src/estilo/terminal.ts y biblioteca/LICENCIAS.md" 1
 	fi
 	mv "$TEMPORAL/$(basename "$salida")" "$salida"
 	echo "  $(basename "$salida")  $real"

@@ -23,13 +23,13 @@ npm run instalar -- --si  # lo instala, paso a paso
 
 Solo instala lo que falta: ffmpeg (`Gyan.FFmpeg`), uv, yt-dlp y Chrome con `winget` (acepta por ti los acuerdos del origen y del paquete); whisper.cpp del zip oficial de las releases de `ggml-org/whisper.cpp`, descomprimido en `%USERPROFILE%\.cache\video-editor\whisper`, con `EDITOR_WHISPER_CLI` y `EDITOR_VAD_CLI` fijadas para tu usuario (`setx`, sin administrador); el `.venv` de Python con los paquetes de OCR y cara; el modelo large-v3 de whisper (**unos 3.1 GB**, la descarga se retoma si se corta) y el VAD silero; el Chromium de Playwright; y las fuentes OFL. Cada paso se revisa al terminar, y al final dice "listo X de Y (Z omitidos)". `--solo uv,venv` lo limita a algunas piezas.
 
-Nunca pide permisos de administrador por su cuenta y nunca toca tus llaves. Node solo se avisa (es lo que corre el instalador). Al terminar, **abre una terminal nueva** (y reinicia Claude Code) para que se vean el PATH y las variables nuevas, y corre `npx tsx herramientas/doctor.ts`. Recuerda: en Windows nativo Claude Code no tiene sandbox, así que lee el plan antes de decir que sí.
+Nunca pide permisos de administrador por su cuenta y nunca toca tus llaves. Node solo se avisa (es lo que corre el instalador). Al terminar corre `npx tsx herramientas/doctor.ts`: el editor encuentra lo recién instalado sin abrir otra terminal ni reiniciar Claude Code. Si quieres usar `ffmpeg` o `uv` tú, a mano, ahí sí abre una terminal nueva. Recuerda: en Windows nativo Claude Code no tiene sandbox, así que lee el plan antes de decir que sí.
 
 Los pasos manuales de abajo hacen lo mismo, uno por uno.
 
 ## Dos formas de correrlo
 
-**A. Windows nativo (lo más simple).** Todo lo de esta página. Importante: **el sandbox de Claude Code no corre en Windows nativo.** La documentación de Claude Code lo dice tal cual: en Windows nativo, Claude Code corre los comandos sin sandbox. Las reglas del proyecto siguen (nada de llaves, nada de gastos sin tu sí, los originales no se tocan), pero el sistema operativo no las hace cumplir. Deja los permisos `deny` y `ask` de `.claude/settings.json` y lee lo que te propone el agente antes de decir que sí.
+**A. Windows nativo (lo más simple).** Todo lo de esta página. Importante: **el sandbox de Claude Code no corre en Windows nativo.** La documentación de Claude Code lo dice tal cual: en Windows nativo, Claude Code corre los comandos sin sandbox. Las reglas del proyecto siguen (nada de llaves, nada de gastos sin tu sí, los originales no se tocan), pero el sistema operativo no las hace cumplir. Un hook (`.claude/hooks/`) revisa los comandos de PowerShell y de Bash y frena los que leerían tu archivo de llaves o las imprimirían; es un filtro de texto, no una barrera. Deja los permisos `deny` y `ask` de `.claude/settings.json` y lee lo que te propone el agente antes de decir que sí.
 
 **B. WSL2 (lo recomendado si quieres sandbox).** El sandbox corre en macOS, Linux y WSL2 (no en WSL1). Dentro de WSL2 sigues pasos de Linux: instalas Claude Code con `curl -fsSL https://claude.ai/install.sh | bash`, el sandbox pide `bubblewrap` y `socat`, Remotion pide glibc 2.35+ y sus paquetes de Linux, y whisper.cpp tiene builds para Ubuntu x64 en sus releases. Deja el proyecto dentro del sistema de archivos de Linux (por ejemplo `~/mi-editor`), no en `/mnt/c`. La guía completa de WSL2 **todavía no está escrita**; esta página cubre Windows nativo.
 
@@ -39,13 +39,7 @@ Los pasos manuales de abajo hacen lo mismo, uno por uno.
 winget install --id Git.Git -e
 ```
 
-Claude Code usa Git Bash para su herramienta de Bash; sin Git para Windows usa PowerShell. La carpeta `public/` del proyecto usa **symlinks**: antes de clonar, prende el **Modo de desarrollador** de Windows (Configuración → Sistema → Para programadores) y corre:
-
-```powershell
-git config --global core.symlinks true
-```
-
-Si ya habías clonado, vuelve a clonar después de esto.
+Claude Code usa Git Bash para su herramienta de Bash; sin Git para Windows usa PowerShell. No necesitas el Modo de desarrollador ni permisos de administrador: los accesos de `public/` los crea `npm ci` como *junctions*, que cualquier usuario puede crear.
 
 ## 2. Node.js 24
 
@@ -159,7 +153,9 @@ Acepta el aviso de confianza de la carpeta y luego instala los plugins recomenda
 
 ## Qué cambia respecto a macOS
 
-- No hay sandbox en Windows nativo (usa WSL2 si lo quieres).
+- No hay sandbox en Windows nativo (usa WSL2 si lo quieres). El hook de llaves es un filtro de texto y no lo sustituye.
+- Va más lento: whisper y el render corren en el procesador, sin la GPU de la Mac.
+- Las fuentes de Inter salen con otros bytes que en Mac. El instalador revisa la huella de la fuente original y no la de la copia; los anchos y el dibujo son los mismos.
 - No hay Apple Vision: el OCR y la cara van con RapidOCR y MediaPipe en Python.
 - El grabador de ventanas nativo (`herramientas/grabador/ventana.ts`) usa la captura de pantalla de macOS; en Windows graba las demos con el grabador web (Chrome + Playwright). Si `ventana.ts` corre en Windows está sin verificar.
 - Las rutas usan `\`; las herramientas lo resuelven, pero pon entre comillas las rutas que tengan espacios.

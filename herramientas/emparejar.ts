@@ -30,7 +30,6 @@ import {promisify} from 'node:util';
 import {expandirRuta, leerCreador, requerirHandle} from './lib/creador.ts';
 import {correr, esPrincipal, fallo} from './lib/fallo';
 import {modeloParaWhisper, rutaModeloWhisper} from './lib/plataforma';
-import {ubicarHerramientas} from './transcribir.ts';
 
 const ejecutarArchivo = promisify(execFile);
 
@@ -356,9 +355,8 @@ async function textoInicio(fuente: string, base: string, rehacer: boolean): Prom
 		'-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le',
 		wav,
 	]);
-	const h = ubicarHerramientas();
-	const m = modeloParaWhisper(h.modelo);
-	await ejecutarArchivo(h.whisperCli, ['-m', m.arg, '-f', wav, ...ARGS_WHISPER, '-of', join(SALIDA_AUDIO, base)], {
+	const m = modeloParaWhisper(MODELO_WHISPER);
+	await ejecutarArchivo(process.env.EDITOR_WHISPER_CLI?.trim() || 'whisper-cli', ['-m', m.arg, '-f', wav, ...ARGS_WHISPER, '-of', join(SALIDA_AUDIO, base)], {
 		cwd: m.cwd,
 		maxBuffer: 64 * 1024 * 1024,
 	});

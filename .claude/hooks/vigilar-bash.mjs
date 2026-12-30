@@ -152,7 +152,7 @@ export function revisar(comandoOriginal) {
 	const segmentos = dividirSegmentos(comando);
 	for (const segmento of segmentos) {
 		if (!/playwright-cli/.test(segmento)) continue;
-		const tokens = tokenizar(segmento.trim());
+		const tokens = tokenizar(segmento.trim().replace(/^[({!\s]+/, '')); // `(npx …)` también lo ejecuta
 		let k = 0;
 		while (k < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[k])) {
 			if (VARIABLES_PROHIBIDAS.test(tokens[k]) && !VARIABLE_PERMITIDA.test(tokens[k])) {
@@ -213,7 +213,8 @@ export function revisarEntrada(entrada) {
 			const comando = comoBash(datos.command);
 			const variable = /playwright-cli/.test(comando) ? /\$\{?env:(PLAYWRIGHT_(?:MCP|CLI)_\w*)/i.exec(comando)?.[1] : null;
 			if (variable && variable.toUpperCase() !== 'PLAYWRIGHT_MCP_PROXY_SERVER') return `la variable ${variable} no se permite con playwright-cli`;
-			return revisarLlaves(datos.command, {powershell: true}) ?? revisar(comando);
+			// `$x = npx …` e `if (…) { npx … }` también lo ejecutan: se revisa lo de adentro como un comando más.
+			return revisarLlaves(datos.command, {powershell: true}) ?? revisar(comando.replace(/\$[\w:]+\s*\+?=\s*/g, ' ').replace(/[(){}]/g, ';'));
 		}
 		case 'Read':
 		case 'Grep':

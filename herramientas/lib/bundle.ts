@@ -26,6 +26,16 @@ const hijos = (dir: string): string[] => {
 	}
 };
 
+/** false solo si la carpeta existe y no se dejó leer. */
+const sePuedeListar = (dir: string): boolean => {
+	try {
+		readdirSync(dir);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === 'ENOENT';
+	}
+};
+
 /** Pone en `destino` un acceso por cada cosa que hay en `publico` (que son accesos a tus carpetas). */
 export function enlazarPublico(publico: string, destino: string): void {
 	mkdirSync(destino, {recursive: true});
@@ -44,6 +54,7 @@ export function borrarTemporal(dir: string): void {
 /** Quita los accesos de `<dir>/public` (o public mismo, si es un enlace). false = quedó alguno puesto. */
 export function desenlazarPublico(dir: string, quitar: (ruta: string) => void = unlinkSync): boolean {
 	const publico = join(dir, 'public');
+	if (!esEnlace(publico) && !sePuedeListar(publico)) return false; // no se sabe qué hay: mejor no borrar
 	const accesos = esEnlace(publico) ? [publico] : hijos(publico).filter(esEnlace);
 	for (const ruta of accesos) {
 		try {
